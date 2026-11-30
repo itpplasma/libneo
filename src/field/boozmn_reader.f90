@@ -57,6 +57,12 @@ contains
         rho_half = sqrt(s_half)
 
         torflux_si = -b%phi(b%ns)/TWOPI
+        if (.not. abs(torflux_si) > 0.0_dp) then
+            print *, "load_boozer_from_boozmn: ", trim(boozmn_filename)
+            print *, "  phi_b(ns) = ", b%phi(b%ns)
+            error stop "boozmn has no toroidal flux phi_b; " // &
+                "booz_xform (Python) needs read_wout(file, flux=True)"
+        end if
 
         rho_min = 1.0e-3_dp
         rho_max = 1.0_dp

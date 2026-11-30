@@ -885,6 +885,14 @@ set_tests_properties(test_boozmn_reader PROPERTIES
   FAIL_REGULAR_EXPRESSION "STOP"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 
+add_executable(test_boozmn_reader_zero_flux.x source/test_boozmn_reader_zero_flux.f90)
+target_link_libraries(test_boozmn_reader_zero_flux.x neo)
+add_test(NAME test_boozmn_reader_zero_flux
+  COMMAND test_boozmn_reader_zero_flux.x)
+set_tests_properties(test_boozmn_reader_zero_flux PROPERTIES
+  PASS_REGULAR_EXPRESSION "boozmn has no toroidal flux phi_b"
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
 add_executable(test_bc_file.x source/test_bc_file.f90)
 target_link_libraries(test_bc_file.x neo)
 add_test(NAME test_bc_file
