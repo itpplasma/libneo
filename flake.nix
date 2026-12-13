@@ -9,16 +9,16 @@
       flake = false;
     };
     fortnum = {
-      url = "github:lazy-fortran/fortnum/23e36f8f7572d0104124073c349a1e0ea661749a";
+      url = "github:lazy-fortran/fortnum/ae94d4433d51d04162900f8ccc7e9ba4727a3ec0";
       flake = false;
     };
     fortfem = {
-      url = "github:lazy-fortran/fortfem/449f409fa628e6561f2270dc2c0b2001b41876c4";
+      url = "github:lazy-fortran/fortfem/a751776a00c5b974c5cc64b78d1e4004f8a58958";
       flake = false;
     };
     # FortFEM's own CMake pin of its sparse solver dependency.
     fortsparse = {
-      url = "github:lazy-fortran/fortsparse/2d7c43ee633e42c6044a5225e3a506609d7c4d41";
+      url = "github:lazy-fortran/fortsparse/d92730c56d77f587a45bd15681d8ace737df1578";
       flake = false;
     };
   };
