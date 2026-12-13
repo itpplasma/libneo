@@ -167,9 +167,10 @@
   iunit=71
   iunit_lhs=72                                                                              !<=25.07.2023
   iunit_rhs=73                                                                              !<=25.07.2023
-  open(iunit,file='fromefit.bc')
-  open(iunit_lhs,file='fromefit_neo_lhs.bc')                                                !<=25.07.2023
-  open(iunit_rhs,file='fromefit_neo_rhs.bc')                                                !<=25.07.2023
+      ! Flang splits list-directed records at 80 columns, recl keeps header lines whole.
+      open (iunit, file='fromefit.bc', recl=1024)
+  open(iunit_lhs,file='fromefit_neo_lhs.bc', recl=1024)                                                !<=25.07.2023
+  open(iunit_rhs,file='fromefit_neo_rhs.bc', recl=1024)                                                !<=25.07.2023
 ! NEO-2 (neo_sub.f90) and NEO-RT (boozer_read) skip exactly five header lines, so
 ! the construction and an override are recorded inside the existing CC lines.
   write(iunit,*) 'CC Boozer-coordinate data file generated from EFIT equilibrium file', &
@@ -330,7 +331,7 @@
   write (1,*) raxis,zaxis, '<= raxis, zaxis (cm)'
   close(1)
 !
-  open(1,form='formatted',file='flux_functions.dat')
+  open (1, form='formatted', file='flux_functions.dat', recl=1024)
   write (1,*) '# R_beg, r,  q, psi_pol, psi_tor_vac, psi_tor'
   do i=1,nlabel
     write (1,*) rbeg(i),rsmall(i),qsaf(i),psi_pol(i),psi_tor_vac(i),psi_tor(i)*psitor_max

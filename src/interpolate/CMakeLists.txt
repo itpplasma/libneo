@@ -41,4 +41,11 @@ endif()
 
 set_property(TARGET interpolate PROPERTY
     INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_Fortran_MODULE_DIRECTORY})
+# The specialised kernels repeat the general kernels' operations in the same
+# order and must give the same bits (SIMPLE's golden records). Flang contracts
+# multiply-adds differently per kernel, so contraction is off there.
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "LLVMFlang")
+    target_compile_options(interpolate PRIVATE
+        $<$<COMPILE_LANGUAGE:Fortran>:-ffp-contract=off>)
+endif()
 add_library(LIBNEO::interpolate ALIAS interpolate)

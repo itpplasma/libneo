@@ -62,6 +62,7 @@ contains
     subroutine check_kernel()
         use spline_vmec_sub, only: splint_vmec_data, vmec_field
         real(dp) :: x(10), xp(10), f(3), fp(3), fm(3), jac(3, 10), jd(3, 10)
+        real(dp) :: unused(3, 10)
         real(dp) :: A_phi, A_theta, aphis, athetas, aiota, R, Z, alam, ls, h
         real(dp) :: sqg, lt, lp, bct, bcp, bcs, bcvt, bcvp, err_f, err_j
         integer :: k, ip
@@ -85,9 +86,9 @@ contains
                 h = 1.0e-6_dp*max(abs(x(k)), 1.0e-3_dp)
                 xp = x
                 xp(k) = x(k) + h
-                call boozer_field_kernel(xp, athetas, fp, jd(:, 1))
+                call boozer_field_kernel(xp, athetas, fp, unused)
                 xp(k) = x(k) - h
-                call boozer_field_kernel(xp, athetas, fm, jd(:, 1))
+                call boozer_field_kernel(xp, athetas, fm, unused)
                 jd(:, k) = (fp - fm)/(2*h)
             end do
             do k = 1, 3
