@@ -33,12 +33,18 @@ module bc_file
 
 contains
 
+    !> Surfaces may list different (m, n) sets. The mode table is their union
+    !! in order of first appearance, and a harmonic a surface does not list is
+    !! zero there.
     subroutine read_bc_file(filename, d)
         character(len=*), intent(in) :: filename
         type(bc_data_t), intent(out) :: d
 
-        integer :: iunit, ios, isurf, imode, m_int, n_int
-        real(dp) :: surf_vals(6), row(8)
+        integer, parameter :: max_rows = 10000000
+        integer :: iunit, ios, isurf, k, j, nrows, nlisted, m_int, n_int
+        integer, allocatable :: row_surf(:), row_m(:), row_n(:), slot(:)
+        real(dp) :: surf_vals(6), row(8), probe(10)
+        real(dp), allocatable :: rows(:, :)
         character(len=512) :: line
 
         open (newunit=iunit, file=trim(filename), status='old', &
@@ -51,78 +57,66 @@ contains
         call next_matching_line(iunit, line, is_global_header, &
                                 "global header (m0b n0b nsurf nper flux a R)")
         read (line, *) d%m0b, d%n0b, d%nsurf, d%nper, d%flux, d%a, d%R
+        allocate (d%s(d%nsurf), d%iota(d%nsurf))
+        allocate (d%Jpol_over_nper(d%nsurf), d%Itor(d%nsurf))
+        allocate (row_surf(1024), row_m(1024), row_n(1024), rows(8, 1024))
 
+        nrows = 0
         do isurf = 1, d%nsurf
             call next_matching_line(iunit, line, is_real_row_6, &
                                     "surface parameter line")
             read (line, *) surf_vals
-            if (isurf == 1) call first_surface_pass(d, iunit, line)
             call store_surface_params(d, isurf, surf_vals)
-            if (isurf == 1) cycle
             call next_matching_line(iunit, line, is_mode_row, "mode table row")
-            do imode = 1, d%nmode
-                if (imode > 1) then
-                    read (iunit, '(A)', iostat=ios) line
-                    if (ios /= 0) error stop "bc_file: truncated mode table"
-                end if
+            if (isurf == 1) then
+                read (line, *, iostat=ios) probe
+                d%symmetric = ios /= 0
+            end if
+            nlisted = 0
+            do
                 call read_mode_row(d, line, m_int, n_int, row, ios)
-                if (ios /= 0) error stop "bc_file: malformed mode table row"
-                if (d%m(imode) /= m_int .or. d%n(imode) /= n_int) then
-                    error stop "bc_file: mode table differs between surfaces"
-                end if
-                call store_mode(d, isurf, imode, row)
+                if (ios /= 0) exit
+                nrows = nrows + 1
+                if (nrows > max_rows) error stop "bc_file: mode tables too large"
+                if (nrows > size(row_m)) call grow(row_surf, row_m, row_n, rows)
+                row_surf(nrows) = isurf
+                row_m(nrows) = m_int
+                row_n(nrows) = n_int
+                rows(:, nrows) = row
+                nlisted = nlisted + 1
+                read (iunit, '(A)', iostat=ios) line
+                if (ios /= 0) exit
             end do
+            if (nlisted == 0) error stop "bc_file: empty mode table"
         end do
         close (iunit)
+
+        allocate (d%m(nrows), d%n(nrows), slot(nrows))
+        d%nmode = 0
+        do k = 1, nrows
+            slot(k) = 0
+            do j = 1, d%nmode
+                if (d%m(j) == row_m(k) .and. d%n(j) == row_n(k)) then
+                    slot(k) = j
+                    exit
+                end if
+            end do
+            if (slot(k) > 0) cycle
+            d%nmode = d%nmode + 1
+            d%m(d%nmode) = row_m(k)
+            d%n(d%nmode) = row_n(k)
+            slot(k) = d%nmode
+        end do
+        d%m = d%m(1:d%nmode)
+        d%n = d%n(1:d%nmode)
+        allocate (d%rmnc(d%nsurf, d%nmode), d%zmns(d%nsurf, d%nmode), source=0.0_dp)
+        allocate (d%vmns(d%nsurf, d%nmode), d%bmnc(d%nsurf, d%nmode), source=0.0_dp)
+        allocate (d%rmns(d%nsurf, d%nmode), d%zmnc(d%nsurf, d%nmode), source=0.0_dp)
+        allocate (d%vmnc(d%nsurf, d%nmode), d%bmns(d%nsurf, d%nmode), source=0.0_dp)
+        do k = 1, nrows
+            call store_mode(d, row_surf(k), slot(k), rows(:, k))
+        end do
     end subroutine read_bc_file
-
-    !> Read the first surface block to discover the mode table size, detect
-    !! the ten-column (non-stellarator-symmetric) layout, and allocate all storage.
-    subroutine first_surface_pass(d, iunit, line)
-        type(bc_data_t), intent(inout) :: d
-        integer, intent(in) :: iunit
-        character(len=512), intent(inout) :: line
-
-        integer :: ios, m_int, n_int, nmode, imode
-        integer, parameter :: max_modes = 100000
-        real(dp) :: probe(10), row(8)
-        real(dp), allocatable :: m_tmp(:), n_tmp(:), table(:, :)
-
-        allocate (m_tmp(1024), n_tmp(1024), table(1024, 8))
-
-        call next_matching_line(iunit, line, is_mode_row, "first mode table row")
-        read (line, *, iostat=ios) probe
-        d%symmetric = ios /= 0
-
-        nmode = 0
-        do
-            call read_mode_row(d, line, m_int, n_int, row, ios)
-            if (ios /= 0) exit
-            nmode = nmode + 1
-            if (nmode > max_modes) error stop "bc_file: mode table too large"
-            if (nmode > size(m_tmp)) call grow(m_tmp, n_tmp, table)
-            m_tmp(nmode) = real(m_int, dp)
-            n_tmp(nmode) = real(n_int, dp)
-            table(nmode, :) = row
-            read (iunit, '(A)', iostat=ios) line
-            if (ios /= 0) exit
-        end do
-        if (nmode == 0) error stop "bc_file: empty mode table"
-
-        d%nmode = nmode
-        allocate (d%m(nmode), d%n(nmode))
-        allocate (d%s(d%nsurf), d%iota(d%nsurf))
-        allocate (d%Jpol_over_nper(d%nsurf), d%Itor(d%nsurf))
-        allocate (d%rmnc(d%nsurf, nmode), d%zmns(d%nsurf, nmode))
-        allocate (d%vmns(d%nsurf, nmode), d%bmnc(d%nsurf, nmode))
-        allocate (d%rmns(d%nsurf, nmode), d%zmnc(d%nsurf, nmode))
-        allocate (d%vmnc(d%nsurf, nmode), d%bmns(d%nsurf, nmode))
-        d%m = nint(m_tmp(1:nmode))
-        d%n = nint(n_tmp(1:nmode))
-        do imode = 1, nmode
-            call store_mode(d, 1, imode, table(imode, :))
-        end do
-    end subroutine first_surface_pass
 
     !> One mode row as (rmnc, zmns, vmns, bmnc, rmns, zmnc, vmnc, bmns); the
     !! asymmetric four are zero in a six-column file.
@@ -228,20 +222,27 @@ contains
         is_mode_row = (ios == 0)
     end function is_mode_row
 
-    subroutine grow(m_tmp, n_tmp, table)
-        real(dp), allocatable, intent(inout) :: m_tmp(:), n_tmp(:), table(:, :)
+    subroutine grow(row_surf, row_m, row_n, rows)
+        integer, allocatable, intent(inout) :: row_surf(:), row_m(:), row_n(:)
+        real(dp), allocatable, intent(inout) :: rows(:, :)
 
-        real(dp), allocatable :: m_new(:), n_new(:), table_new(:, :)
+        integer, allocatable :: i_new(:)
+        real(dp), allocatable :: rows_new(:, :)
         integer :: n_old
 
-        n_old = size(m_tmp)
-        allocate (m_new(2*n_old), n_new(2*n_old), table_new(2*n_old, 8))
-        m_new(1:n_old) = m_tmp
-        n_new(1:n_old) = n_tmp
-        table_new(1:n_old, :) = table
-        call move_alloc(m_new, m_tmp)
-        call move_alloc(n_new, n_tmp)
-        call move_alloc(table_new, table)
+        n_old = size(row_m)
+        allocate (i_new(2*n_old))
+        i_new(1:n_old) = row_surf
+        call move_alloc(i_new, row_surf)
+        allocate (i_new(2*n_old))
+        i_new(1:n_old) = row_m
+        call move_alloc(i_new, row_m)
+        allocate (i_new(2*n_old))
+        i_new(1:n_old) = row_n
+        call move_alloc(i_new, row_n)
+        allocate (rows_new(8, 2*n_old))
+        rows_new(:, 1:n_old) = rows
+        call move_alloc(rows_new, rows)
     end subroutine grow
 
 end module bc_file
