@@ -232,8 +232,22 @@ add_executable(test_batch_interpolate_der_o555.x source/test_batch_interpolate_d
 target_link_libraries(test_batch_interpolate_der_o555.x ${COMMON_LIBS})
 add_executable(test_batch_interpolate_o333.x source/test_batch_interpolate_o333.f90)
 target_link_libraries(test_batch_interpolate_o333.x ${COMMON_LIBS})
-add_executable(test_batch_interpolate_horner.x source/test_batch_interpolate_horner.f90)
-target_link_libraries(test_batch_interpolate_horner.x ${COMMON_LIBS})
+# The Horner reference sums in quad precision, which e.g. Flang on arm64 lacks.
+include(CheckFortranSourceCompiles)
+check_fortran_source_compiles("
+program probe_quad
+    integer, parameter :: qp = selected_real_kind(30)
+    real(qp) :: x
+    x = 1.0_qp
+    if (x < 0.0_qp) stop 1
+end program probe_quad
+" LIBNEO_HAVE_QUAD SRC_EXT f90)
+if(LIBNEO_HAVE_QUAD)
+  add_executable(test_batch_interpolate_horner.x source/test_batch_interpolate_horner.f90)
+  target_link_libraries(test_batch_interpolate_horner.x ${COMMON_LIBS})
+else()
+  message(WARNING "No quad precision in ${CMAKE_Fortran_COMPILER_ID}: test_batch_interpolate_horner is not built")
+endif()
 add_executable(test_batch_interpolate_single_point.x source/test_batch_interpolate_single_point.f90)
 target_link_libraries(test_batch_interpolate_single_point.x ${COMMON_LIBS})
 
@@ -347,7 +361,9 @@ add_test(NAME test_batch_interpolate_scalar_cubic
 add_test(NAME test_batch_interpolate_1d_fixed
   COMMAND test_batch_interpolate_1d_fixed.x)
 add_test(NAME test_batch_interpolate_der_nq1 COMMAND test_batch_interpolate_der_nq1.x)
-add_test(NAME test_batch_interpolate_horner COMMAND test_batch_interpolate_horner.x)
+if(LIBNEO_HAVE_QUAD)
+  add_test(NAME test_batch_interpolate_horner COMMAND test_batch_interpolate_horner.x)
+endif()
 if(LIBNEO_DETERMINISTIC_FP)
   add_test(NAME test_batch_interpolate_single_point
            COMMAND test_batch_interpolate_single_point.x bitwise)

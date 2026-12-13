@@ -180,7 +180,8 @@ program hamada_to_boozer
   iunit = 71
   dummy = 0.d0
 !
-  open(iunit,file='pert_fake.bc')
+  ! Flang splits list-directed records at 80 columns, recl keeps header lines whole.
+  open (iunit, file='pert_fake.bc', recl=1024)
   write(iunit,*) 'CC Fake Boozer-coordinate data file for perturbation field'
   write(iunit,*) 'CC Fourier amplitudes over Boozer angles are set to those over Hamada angles'
   write(iunit,*) 'CC File format is by Andreas Martitsch for use in NEO2-QL'
@@ -209,7 +210,7 @@ program hamada_to_boozer
   allocate(comfac_BH(ntheta),polfac_H(ntheta,-mpolmax:mpolmax),polfac_B(ntheta,-mpolmax:mpolmax))
   allocate(c_HB(-mpolmax:mpolmax,-mpolmax:mpolmax),b_mn_B(-mpolmax:mpolmax))
 !
-  open(iunit,file='pert.bc')
+  open (iunit, file='pert.bc', recl=1024)
   write(iunit,*) 'CC Boozer-coordinate data file for perturbation field'
   write(iunit,*) 'CC Fourier amplitudes over Boozer angles got from conversion of Hamada ones'
   write(iunit,*) 'CC File format is by Andreas Martitsch for use in NEO2-QL'
