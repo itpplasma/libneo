@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find the admitted, owned native artifacts for a queue-bot main push."""
+"""Find the admitted native artifacts for a queue-bot main push."""
 import json
 import os
 import time
@@ -24,8 +24,8 @@ def publication_run(runs, tree, jobs, target_tree):
         if set(found) != native:
             raise RuntimeError('Matching queue run is missing native/doc jobs')
         for job in found.values():
-            if job['conclusion'] != 'success' or 'self-hosted' not in job['labels']:
-                raise RuntimeError('Publication requires successful owned native/doc jobs')
+            if job['conclusion'] != 'success':
+                raise RuntimeError('Publication requires successful native/doc jobs')
         return run['id']
     raise RuntimeError('No completed queue validation matches the merged source tree')
 
@@ -54,7 +54,7 @@ def main():
         time.sleep(30)
     with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
         print(f'run-id={run_id}', file=output)
-    print(f'Publishing exact-tree owned queue artifacts from run {run_id}')
+    print(f'Publishing exact-tree queue artifacts from run {run_id}')
 
 
 if __name__ == '__main__':

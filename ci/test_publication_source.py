@@ -7,22 +7,17 @@ class PublicationSource(unittest.TestCase):
     def setUp(self):
         self.runs = [{'id': 2, 'head_sha': 'other', 'status': 'completed', 'conclusion': 'success'},
                      {'id': 1, 'head_sha': 'matching', 'status': 'completed', 'conclusion': 'success'}]
-        self.jobs = [{'name': name, 'conclusion': 'success', 'labels': ['self-hosted', 'itp-build']}
+        self.jobs = [{'name': name, 'conclusion': 'success', 'labels': ['ubuntu-24.04']}
                      for name in ['Build and test (Release)', 'Build and test (Debug)', 'Build Sphinx docs']]
 
     def select(self):
         return publication_run(self.runs, lambda sha: sha, lambda _: self.jobs, 'matching')
 
-    def test_exact_tree_selects_owned_run(self):
+    def test_exact_tree_selects_run(self):
         self.assertEqual(self.select(), 1)
 
     def test_other_tree_cannot_supply_artifacts(self):
         self.runs.pop()
-        with self.assertRaises(RuntimeError):
-            self.select()
-
-    def test_hosted_native_artifacts_rejected(self):
-        self.jobs[0]['labels'] = ['ubuntu-latest']
         with self.assertRaises(RuntimeError):
             self.select()
 

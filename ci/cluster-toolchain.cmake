@@ -1,4 +1,4 @@
-# sCluster system GCC 12.2; keep dependency discovery outside conda sysroots.
+# The runner's system GCC; keep dependency discovery outside conda sysroots.
 set(CMAKE_Fortran_COMPILER /usr/bin/gfortran)
 set(CMAKE_C_COMPILER /usr/bin/gcc)
 set(CMAKE_CXX_COMPILER /usr/bin/g++)

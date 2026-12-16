@@ -26,30 +26,32 @@ concurrency:
 jobs:
   release:
     name: Build and test (Release)
-    runs-on: [self-hosted, itp-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/libneo-setup
       - run: python3 ci/nightly_triage.py run "Build and test (Release)"
 
   debug:
     name: Build and test (Debug)
-    runs-on: [self-hosted, itp-build]
+    runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/libneo-setup
       - run: python3 ci/nightly_triage.py run "Build and test (Debug)"
 
   downstream:
     name: Downstream gate
     # Waiting on downstream runs must not hold a test runner they need.
-    runs-on: [self-hosted, itp-light]
+    runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v6
@@ -62,7 +64,7 @@ jobs:
     name: Bisect failing jobs and report
     needs: [release, debug, downstream]
     if: failure()
-    runs-on: [self-hosted, itp-build]
+    runs-on: ubuntu-24.04
     # The bisection budget (NIGHTLY_BISECT_MINUTES) plus time to report.
     timeout-minutes: 120
     permissions:
@@ -75,6 +77,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/libneo-setup
       - name: Provide the GitHub CLI for the downstream gate
         run: |
           if ! command -v gh >/dev/null; then
@@ -94,7 +97,7 @@ jobs:
   close:
     name: Close the nightly-failure issue
     needs: [release, debug, downstream]
-    runs-on: [self-hosted, itp-light]
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       issues: write
