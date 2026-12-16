@@ -15,7 +15,8 @@ Unit conversions:
   .bc curr_pol/nper [A] -> bvco_b [T*m] = curr_pol/nper * nfp * mu_0 / (2*pi)
   .bc curr_tor [A]      -> buco_b [T*m] = curr_tor * mu_0 / (2*pi)
   .bc vmnc/vmns (phase) = (phib-phi)*nper/(2*pi)
-                     -> pmnc_b/pmns_b [rad] = vmnc/vmns * 2*pi/nfp
+                     -> pmnc_b/pmns_b [rad] = -vmnc/vmns * 2*pi/nfp,
+                        since booz_xform's p = phi - zeta_B (pmns_b = -nu, zeta_B = phi + nu)
   .bc bmnc [T]          -> bmnc_b [T]  (no conversion needed)
   .bc rmnc, zmns [m]    -> rmnc_b, zmns_b [m] (no conversion needed)
 """
@@ -55,13 +56,13 @@ def _bc_to_mode_arrays(bc):
     for k in range(nsurf):
         rmnc[k] = np.array(bc.rmnc[k], dtype=float)
         zmns[k] = np.array(bc.zmns[k], dtype=float)
-        # vmns in .bc = (phib-phi)*nfp/(2*pi); pmns_b = phib-phi in radians
-        pmns[k] = np.array(bc.vmns[k], dtype=float) * TWOPI / bc.nper
+        # vmns in .bc = (phib-phi)*nfp/(2*pi); pmns_b = phi-phib in radians
+        pmns[k] = -np.array(bc.vmns[k], dtype=float) * TWOPI / bc.nper
         bmnc[k] = np.array(bc.bmnc[k], dtype=float)
 
         r_s = np.array(bc.rmns[k], dtype=float)
         z_c = np.array(bc.zmnc[k], dtype=float)
-        p_c = np.array(bc.vmnc[k], dtype=float) * TWOPI / bc.nper
+        p_c = -np.array(bc.vmnc[k], dtype=float) * TWOPI / bc.nper
         b_s = np.array(bc.bmns[k], dtype=float)
         pmnc[k] = p_c
         if (np.any(r_s != 0.0) or np.any(z_c != 0.0)
