@@ -3,7 +3,7 @@ module libneo_coordinates_chartmap
     use libneo_coordinates_base, only: coordinate_system_t, &
                                        UNKNOWN, CYL, VMEC, BOOZER, &
                                        RHO_TOR, RHO_POL, PSI_TOR_NORM, PSI_POL_NORM, &
-                                       chartmap_from_cyl_ok, chartmap_from_cyl_err_max_iter, &
+                                   chartmap_from_cyl_ok, chartmap_from_cyl_err_max_iter, &
                                        chartmap_from_cyl_err_singular, &
                                        chartmap_from_cyl_err_out_of_bounds, &
                                        chartmap_from_cyl_err_invalid
@@ -59,9 +59,9 @@ module libneo_coordinates_chartmap
         integer :: ntheta = 0
         integer :: nzeta = 0
         integer :: num_field_periods = 1
-        !> Turns of the frame about z per 2pi in zeta (Cartesian charts): one
-        !> field period rotates by axis_winding*2pi/num_field_periods. A torus
-        !> knot such as the (5,2) cinquefoil has 2.
+        !> Signed turns of the frame about z per 2pi in zeta (Cartesian charts):
+        !> one field period rotates by axis_winding*2pi/num_field_periods. A
+        !> torus knot such as the (5,2) cinquefoil has +-2.
         integer :: axis_winding = 1
         integer :: zeta_convention = UNKNOWN
         integer :: rho_convention = UNKNOWN
@@ -144,8 +144,8 @@ contains
                 error stop
             end if
         end if
-        if (axis_winding < 1) then
-            print *, "initialize_chartmap: axis_winding must be >= 1"
+        if (axis_winding == 0) then
+            print *, "initialize_chartmap: axis_winding must be nonzero"
             error stop
         end if
     end subroutine chartmap_read_axis_winding
@@ -350,11 +350,11 @@ contains
 
         if (self%has_spl_rz) then
             x_min = self%spl_rz%x_min
-            x_max = self%spl_rz%x_min + self%spl_rz%h_step * &
+            x_max = self%spl_rz%x_min + self%spl_rz%h_step* &
                     real(self%spl_rz%num_points - 1, dp)
         else
             x_min = self%spl_cart%x_min
-            x_max = self%spl_cart%x_min + self%spl_cart%h_step * &
+            x_max = self%spl_cart%x_min + self%spl_cart%h_step* &
                     real(self%spl_cart%num_points - 1, dp)
         end if
 
@@ -403,11 +403,11 @@ contains
 
         if (self%has_spl_rz) then
             x_min = self%spl_rz%x_min
-            x_max = self%spl_rz%x_min + self%spl_rz%h_step * &
+            x_max = self%spl_rz%x_min + self%spl_rz%h_step* &
                     real(self%spl_rz%num_points - 1, dp)
         else
             x_min = self%spl_cart%x_min
-            x_max = self%spl_cart%x_min + self%spl_cart%h_step * &
+            x_max = self%spl_cart%x_min + self%spl_cart%h_step* &
                     real(self%spl_cart%num_points - 1, dp)
         end if
 
@@ -710,7 +710,7 @@ contains
             first(:, 1) = drz(:, 1); first(:, 3) = drz(:, 2)
             second(:, 1) = d2rz(:, 1); second(:, 3) = d2rz(:, 2)
         else
-        call evaluate_batch_splines_3d_der2(self%spl_cart, u_eval, value, first, second)
+          call evaluate_batch_splines_3d_der2(self%spl_cart, u_eval, value, first, second)
         end if
         if (self%has_spl_rz) then
             call rotate_z_vector_der2(u(3), value, transpose(first), &
@@ -1230,9 +1230,10 @@ contains
             ! geometric angle fixes the sector only up to whole turns of W: try
             ! each of the W candidates and keep the best root.
             best_res = huge(1.0_dp)
-            do k = 0, self%axis_winding - 1
-                sector = floor((modulo(atan2(x_target(2), x_target(1)), TWOPI) + &
-                                TWOPI*real(k, dp))/(self%axis_winding*zeta_period))
+            do k = 0, abs(self%axis_winding) - 1
+                sector = floor((modulo(sign(1, self%axis_winding)* &
+                                       atan2(x_target(2), x_target(1)), TWOPI) + &
+                                TWOPI*real(k, dp))/(abs(self%axis_winding)*zeta_period))
                 phi_shift = self%axis_winding*zeta_period*real(sector, dp)
                 ca = cos(phi_shift)
                 sa = sin(phi_shift)
