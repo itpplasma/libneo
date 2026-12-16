@@ -1,6 +1,7 @@
 program test_chartmap_axis_winding
     ! A tube around the (5,2) cinquefoil knot: one field period of zeta turns
-    ! the chart by 2*2pi/5 about z (axis_winding = 2). Positions, bases and the
+    ! the chart by 2*2pi/5 about z (axis_winding = 2), or by -2*2pi/5 when zeta
+    ! runs the other way (axis_winding = -2). Positions, bases and the
     ! inverse map must hold in every field period, not only in the stored one.
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use libneo_coordinates, only: coordinate_system_t, chartmap_coordinate_system_t, &
@@ -8,59 +9,67 @@ program test_chartmap_axis_winding
     use netcdf
     implicit none
 
-    class(coordinate_system_t), allocatable :: coords
     real(dp), parameter :: pi = acos(-1.0_dp), period = 2.0_dp*pi/5.0_dp
     real(dp), parameter :: scale = 1000.0_dp, minor = 80.0_dp
-    real(dp) :: u(3), x(3), xa(3), basis(3, 3), fd(3), xp(3), xm(3), rec(3)
-    real(dp) :: err_pos, err_basis, err_inv
-    integer :: k, j, ierr
 
-    call write_knot('cinquefoil_chart.nc')
-    call make_chartmap_coordinate_system(coords, 'cinquefoil_chart.nc')
-    select type (coords)
-    type is (chartmap_coordinate_system_t)
-        if (coords%axis_winding /= 2) error stop 'axis_winding not read'
-        err_pos = 0.0_dp
-        err_basis = 0.0_dp
-        err_inv = 0.0_dp
-        do k = 0, 9
-            u = [0.25_dp + 0.05_dp*k, 0.37_dp + 0.6_dp*k, 0.11_dp + 0.7_dp*k]
-            call coords%evaluate_cart(u, x)
-            call tube(u(1), u(2), u(3), xa)
-            err_pos = max(err_pos, norm2(x - xa)/minor)
-            call coords%covariant_basis(u, basis)
-            do j = 1, 3
-                xp = 0.0_dp
-                xm = 0.0_dp
-                call shifted(coords, u, j, 1.0e-5_dp, xp)
-                call shifted(coords, u, j, -1.0e-5_dp, xm)
-                fd = (xp - xm)/2.0e-5_dp
-                err_basis = max(err_basis, norm2(basis(:, j) - fd)/scale)
-            end do
-            call coords%from_cart(x, rec, ierr)
-            if (ierr /= 0) then
-                print *, 'inverse failed at', u
-                error stop 'Cartesian inverse failed on the knot'
-            end if
-            call coords%evaluate_cart(rec, xp)
-            err_inv = max(err_inv, norm2(xp - x)/scale)
-        end do
-        print '(a,3es10.2)', 'position, basis, inverse errors:', err_pos, err_basis, &
-            err_inv
-    if (err_pos > 1.0e-3_dp) error stop 'knot positions wrong away from the stored period'
-      if (err_basis > 1.0e-6_dp) error stop 'knot basis disagrees with finite differences'
-        if (err_inv > 1.0e-9_dp) error stop 'knot inverse does not round-trip'
-        u = [0.5_dp, 1.0_dp, period - 1.0e-7_dp]
-        call coords%evaluate_cart(u, xp)
-        u(3) = period + 1.0e-7_dp
-        call coords%evaluate_cart(u, xm)
-      if (norm2(xp - xm) > 1.0e-3_dp) error stop 'knot chart jumps at a field-period seam'
-        print *, 'PASS: chartmap with axis_winding = 2 on the cinquefoil knot'
-    class default
-        error stop 'Unexpected chartmap coordinate type'
-    end select
+    call check_knot(2)
+    call check_knot(-2)
 
 contains
+
+    subroutine check_knot(winding)
+        integer, intent(in) :: winding
+        class(coordinate_system_t), allocatable :: coords
+        real(dp) :: u(3), x(3), xa(3), basis(3, 3), fd(3), xp(3), xm(3), rec(3)
+        real(dp) :: err_pos, err_basis, err_inv
+        integer :: k, j, ierr
+
+        call write_knot('cinquefoil_chart.nc', winding)
+        call make_chartmap_coordinate_system(coords, 'cinquefoil_chart.nc')
+        select type (coords)
+        type is (chartmap_coordinate_system_t)
+            if (coords%axis_winding /= winding) error stop 'axis_winding not read'
+            err_pos = 0.0_dp
+            err_basis = 0.0_dp
+            err_inv = 0.0_dp
+            do k = 0, 9
+                u = [0.25_dp + 0.05_dp*k, 0.37_dp + 0.6_dp*k, 0.11_dp + 0.7_dp*k]
+                call coords%evaluate_cart(u, x)
+                call tube(u(1), u(2), sign(1, winding)*u(3), xa)
+                err_pos = max(err_pos, norm2(x - xa)/minor)
+                call coords%covariant_basis(u, basis)
+                do j = 1, 3
+                    xp = 0.0_dp
+                    xm = 0.0_dp
+                    call shifted(coords, u, j, 1.0e-5_dp, xp)
+                    call shifted(coords, u, j, -1.0e-5_dp, xm)
+                    fd = (xp - xm)/2.0e-5_dp
+                    err_basis = max(err_basis, norm2(basis(:, j) - fd)/scale)
+                end do
+                call coords%from_cart(x, rec, ierr)
+                if (ierr /= 0) then
+                    print *, 'inverse failed at', u
+                    error stop 'Cartesian inverse failed on the knot'
+                end if
+                call coords%evaluate_cart(rec, xp)
+                err_inv = max(err_inv, norm2(xp - x)/scale)
+            end do
+            print '(a,3es10.2)', 'position, basis, inverse errors:', err_pos, err_basis, &
+                err_inv
+    if (err_pos > 1.0e-3_dp) error stop 'knot positions wrong away from the stored period'
+      if (err_basis > 1.0e-6_dp) error stop 'knot basis disagrees with finite differences'
+            if (err_inv > 1.0e-9_dp) error stop 'knot inverse does not round-trip'
+            u = [0.5_dp, 1.0_dp, period - 1.0e-7_dp]
+            call coords%evaluate_cart(u, xp)
+            u(3) = period + 1.0e-7_dp
+            call coords%evaluate_cart(u, xm)
+      if (norm2(xp - xm) > 1.0e-3_dp) error stop 'knot chart jumps at a field-period seam'
+            print '(a,i0,a)', 'PASS: chartmap with axis_winding = ', winding, &
+                ' on the cinquefoil knot'
+        class default
+            error stop 'Unexpected chartmap coordinate type'
+        end select
+    end subroutine check_knot
 
     subroutine shifted(c, u, j, h, x)
         type(chartmap_coordinate_system_t), intent(in) :: c
@@ -100,8 +109,9 @@ contains
         end if
     end subroutine check
 
-    subroutine write_knot(path)
+    subroutine write_knot(path, winding_value)
         character(*), intent(in) :: path
+        integer, intent(in) :: winding_value
         integer, parameter :: nr = 9, nt = 32, nz = 48
         real(dp) :: rho(nr), theta(nt), zeta(nz), xyz(nr, nt, nz, 3)
         integer :: nc, dims(3), vars(3), pos(3), nfp, winding, i, j, l
@@ -114,7 +124,8 @@ contains
         do l = 1, nz
             do j = 1, nt
                 do i = 1, nr
-                    call tube(rho(i), theta(j), zeta(l), xyz(i, j, l, :))
+                    call tube(rho(i), theta(j), sign(1, winding_value)*zeta(l), &
+                              xyz(i, j, l, :))
                 end do
             end do
         end do
@@ -135,7 +146,7 @@ contains
         call check(nf90_put_var(nc, vars(2), theta))
         call check(nf90_put_var(nc, vars(3), zeta))
         call check(nf90_put_var(nc, nfp, 5))
-        call check(nf90_put_var(nc, winding, 2))
+        call check(nf90_put_var(nc, winding, winding_value))
         do i = 1, 3
             call check(nf90_put_var(nc, pos(i), xyz(:, :, :, i)))
         end do
