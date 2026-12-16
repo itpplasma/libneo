@@ -77,6 +77,7 @@ contains
             call check_near_axis(ccs, zeta_period, nerrors)
             call check_axis(ccs, zeta_period, nerrors)
             call check_edge(ccs, zeta_period, nerrors)
+            call check_near_edge_angles(ccs, zeta_period, nerrors)
             call check_outside(ccs, zeta_period, nerrors)
         class default
             print *, "  FAIL: chartmap file did not load as chartmap type"
@@ -273,6 +274,32 @@ contains
             print *, "  PASS: last-surface point located at the edge"
         end if
     end subroutine check_edge
+
+    ! A warm guess inside the edge band takes the radial solve along the guess
+    ! angles. A target whose angles differ by 0.02 rad lies about 1 cm off that ray,
+    ! within 5 % of a radial cell, and must still be recovered with its own angles.
+    subroutine check_near_edge_angles(ccs, zeta_period, nerrors)
+        type(chartmap_coordinate_system_t), intent(in), target :: ccs
+        real(dp), intent(in) :: zeta_period
+        integer, intent(inout) :: nerrors
+        real(dp) :: u0(3), x(3), u(3), u_guess(3)
+        integer :: status
+        real(dp), parameter :: tol = 1.0e-6_dp
+
+        u0 = [0.94_dp, 1.7_dp, 0.4_dp*zeta_period]
+        call ccs%evaluate_cart(u0, x)
+        u_guess = [0.95_dp, 1.72_dp, 0.4_dp*zeta_period + 0.01_dp]
+        call ccs%invert_cart(x, u_guess, u, status)
+        if (status /= CHARTMAP_LOCATED .or. abs(u(1) - u0(1)) > tol .or. &
+            angular_diff(u(2), u0(2), TWOPI) > tol .or. &
+            angular_diff(u(3), u0(3), zeta_period) > tol) then
+            print *, "  FAIL: near-edge target u0=", u0
+            print *, "        u=", u, " status=", status
+            nerrors = nerrors + 1
+        else
+            print *, "  PASS: near-edge target recovered with its own angles"
+        end if
+    end subroutine check_near_edge_angles
 
     ! Target built past the last closed surface: take the boundary point and push it
     ! outward along its outward radial direction by a sizable fraction of a radial
