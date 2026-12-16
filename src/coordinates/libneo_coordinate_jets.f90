@@ -56,14 +56,18 @@ contains
         drotated(3, :) = derivative(3, :)
     end subroutine
 
+    !> Rotate a vector jet about z by angle = winding*u(3); the angle is
+    !> linear in u(3) with slope winding (default 1).
     pure subroutine rotate_z_vector_der2(angle, vector, derivative, second, &
-                                         rotated, drotated, d2rotated)
+                                         rotated, drotated, d2rotated, winding)
         real(dp), intent(in) :: angle, vector(3), derivative(3, 3), second(3, 6)
         real(dp), intent(out) :: rotated(3), drotated(3, 3), d2rotated(3, 3, 3)
+        real(dp), intent(in), optional :: winding
        integer, parameter :: packed(3, 3) = reshape([1, 2, 3, 2, 4, 5, 3, 5, 6], [3, 3])
         real(dp) :: angle_derivative(3), first_i(2), first_j(2)
         integer :: i, j, k
         angle_derivative = [0.0_dp, 0.0_dp, 1.0_dp]
+        if (present(winding)) angle_derivative(3) = winding
         do j = 1, 3
             do i = 1, j
                 k = packed(i, j)

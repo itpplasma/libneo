@@ -59,6 +59,10 @@ module libneo_coordinates_chartmap
         integer :: ntheta = 0
         integer :: nzeta = 0
         integer :: num_field_periods = 1
+        !> Turns of the frame about z per 2pi in zeta (Cartesian charts): one
+        !> field period rotates by axis_winding*2pi/num_field_periods. A torus
+        !> knot such as the (5,2) cinquefoil has 2.
+        integer :: axis_winding = 1
         integer :: zeta_convention = UNKNOWN
         integer :: rho_convention = UNKNOWN
         real(dp) :: tol_newton = 1.0e-12_dp
@@ -127,6 +131,24 @@ contains
         end if
         if (num_field_periods < 1) num_field_periods = 1
     end subroutine chartmap_read_num_field_periods
+
+    subroutine chartmap_read_axis_winding(ncid, axis_winding)
+        integer, intent(in) :: ncid
+        integer, intent(out) :: axis_winding
+        integer :: varid
+
+        axis_winding = 1
+        if (nf90_inq_varid(ncid, 'axis_winding', varid) == NF90_NOERR) then
+            if (nf90_get_var(ncid, varid, axis_winding) /= NF90_NOERR) then
+                print *, "initialize_chartmap: cannot read axis_winding"
+                error stop
+            end if
+        end if
+        if (axis_winding < 1) then
+            print *, "initialize_chartmap: axis_winding must be >= 1"
+            error stop
+        end if
+    end subroutine chartmap_read_axis_winding
 
     subroutine chartmap_read_zeta_convention(ncid, zeta_convention)
         integer, intent(in) :: ncid
@@ -254,8 +276,8 @@ contains
     ! it cannot be splined periodically. x_tilde is genuinely periodic in zeta (the
     ! rotation that winds with zeta is divided out), so a periodic spline of x_tilde is
     ! exact and continuous across field-period seams. chartmap_eval_cart rotates back.
-    subroutine chartmap_corotate(nrho, ntheta, nzeta, zeta, x, y)
-        integer, intent(in) :: nrho, ntheta, nzeta
+    subroutine chartmap_corotate(nrho, ntheta, nzeta, zeta, winding, x, y)
+        integer, intent(in) :: nrho, ntheta, nzeta, winding
         real(dp), intent(in) :: zeta(nzeta)
         real(dp), intent(inout) :: x(nrho, ntheta, nzeta), y(nrho, ntheta, nzeta)
 
@@ -263,9 +285,9 @@ contains
         integer :: k
 
         do k = 1, nzeta
-            ca = cos(zeta(k))
-            sa = sin(zeta(k))
-            xt = ca*x(:, :, k) + sa*y(:, :, k)     ! Rot_z(-zeta): [ cos  sin]
+            ca = cos(winding*zeta(k))
+            sa = sin(winding*zeta(k))
+            xt = ca*x(:, :, k) + sa*y(:, :, k)     ! Rot_z(-W zeta): [ cos  sin]
             yt = -sa*x(:, :, k) + ca*y(:, :, k)    !               [-sin  cos]
             x(:, :, k) = xt
             y(:, :, k) = yt
@@ -355,7 +377,7 @@ contains
             ! rotate it back to the lab frame, x = Rot_z(zeta) x_tilde. Use the full
             ! input zeta u(3), not the wedge-reduced one: x_tilde is periodic, so this is
             ! exact and continuous across field-period seams for any zeta.
-            ang = u(3)
+            ang = self%axis_winding*u(3)
             ca = cos(ang); sa = sin(ang)
             vx = vals(1); vy = vals(2)
             vals(1) = ca*vx - sa*vy
@@ -429,9 +451,9 @@ contains
             ! with J x_tilde = (-x_tilde_y, x_tilde_x, 0). Add J x_tilde to the zeta
             ! column first (using the unrotated x_tilde), then rotate value and every
             ! column by Rot_z(zeta).
-            dvals(1, 3) = dvals(1, 3) - vals(2)
-            dvals(2, 3) = dvals(2, 3) + vals(1)
-            ang = u(3)
+            dvals(1, 3) = dvals(1, 3) - self%axis_winding*vals(2)
+            dvals(2, 3) = dvals(2, 3) + self%axis_winding*vals(1)
+            ang = self%axis_winding*u(3)
             ca = cos(ang); sa = sin(ang)
             rx = vals(1); ry = vals(2)
             vals(1) = ca*rx - sa*ry
@@ -518,6 +540,7 @@ contains
         call nc_get(ncid, 'y', y)
         call nc_get(ncid, 'z', z)
         call chartmap_read_num_field_periods(ncid, num_field_periods)
+        call chartmap_read_axis_winding(ncid, ccs%axis_winding)
         call chartmap_read_zeta_convention(ncid, zeta_convention)
         call chartmap_read_rho_convention(ncid, rho_convention)
         call nc_close(ncid)
@@ -600,7 +623,8 @@ contains
             ! rotation; x_tilde divides that rotation out and is genuinely periodic, so
             ! the zeta spline is periodic and exact across field-period seams.
             ! chartmap_eval_cart / _der rotate back by Rot_z(+zeta). theta stays periodic.
-            call chartmap_corotate(nrho, ntheta + 1, nzeta, zeta, x_th, y_th)
+            call chartmap_corotate(nrho, ntheta + 1, nzeta, zeta, ccs%axis_winding, &
+                                   x_th, y_th)
             periodic_cart(3) = .true.
             call chartmap_extend_zeta(nrho, ntheta + 1, nzeta, zeta, zeta_period, &
                                       x_th, y_th, z_th, zeta_spl, x_spl, y_spl, z_spl)
@@ -688,8 +712,14 @@ contains
         else
         call evaluate_batch_splines_3d_der2(self%spl_cart, u_eval, value, first, second)
         end if
-        call rotate_z_vector_der2(u(3), value, transpose(first), transpose(second), &
-                                  x, basis, dbasis)
+        if (self%has_spl_rz) then
+            call rotate_z_vector_der2(u(3), value, transpose(first), &
+                                      transpose(second), x, basis, dbasis)
+        else
+            call rotate_z_vector_der2(self%axis_winding*u(3), value, transpose(first), &
+                                      transpose(second), x, basis, dbasis, &
+                                      winding=real(self%axis_winding, dp))
+        end if
     end subroutine chartmap_cart_and_basis_der
 
     subroutine chartmap_covariant_basis(self, u, e_cov)
@@ -1182,7 +1212,7 @@ contains
         real(dp) :: accept_tol
         real(dp) :: zeta_seed(5)
         logical :: trace
-        integer :: k
+        integer :: k, sector
         integer :: ierr_try
 
         ierr = chartmap_from_cyl_err_max_iter
@@ -1193,42 +1223,49 @@ contains
         if (.not. self%has_spl_rz) then
             trace = chartmap_trace_once_enabled()
             ! The co-rotating cart chart is field-period symmetric,
-            ! x(rho, theta, zeta + k*zeta_period) = Rot_z(k*zeta_period) x(rho,
-            ! theta, zeta), but the lab-frame position itself is only 2pi-periodic
-            ! in zeta, so a target may sit in any field-period sector. Rotate it
-            ! back by the whole field periods of its geometric angle: the rotated
-            ! target has its root near the stored wedge, where the seed scan
-            ! resolves, and the solved zeta shifts back exactly by the symmetry.
-            phi_shift = zeta_period*floor(modulo(atan2(x_target(2), x_target(1)), &
-                                                 TWOPI)/zeta_period)
-            ca = cos(phi_shift)
-            sa = sin(phi_shift)
-            x_wedge(1) = ca*x_target(1) + sa*x_target(2)
-            x_wedge(2) = -sa*x_target(1) + ca*x_target(2)
-            x_wedge(3) = x_target(3)
-            call chartmap_initial_guess_cartesian_3d(self, x_wedge, u_try)
-            call chartmap_refine_cart_seed(self, x_wedge, zeta_period, u_try)
-            ! Accept on the final residual, not on the solver exit path: the Newton
-            ! step-size exit fires once steps reach tol_step in chart units, which
-            ! on a reactor-size chart is a Cartesian residual of order
-            ! |dx/du|*tol_step, well above tol_res yet far below the documented
-            ! inverse tolerance. A target the chart cannot represent keeps a
-            ! residual orders of magnitude above the accept tolerance and stays
-            ! rejected. The threshold carries the solver's own convergence floors
-            ! (tol_newton and the scale-aware term) so a root the Newton
-            ! legitimately declares converged is never rejected here.
-            call chartmap_solve_cart(self, x_wedge, u_try(1), u_try(2), u_try(3), &
-                                     ierr_try, trace)
-            call chartmap_eval_cart(self, u_try, x_round)
-            res_norm = sqrt(sum((x_wedge - x_round)**2))
-            accept_tol = max(chartmap_invert_accept_tol, self%tol_newton, &
-                             100.0_dp*epsilon(1.0_dp)*sqrt(sum(x_wedge**2)))
-            if (res_norm < accept_tol) ierr = chartmap_from_cyl_ok
+            ! x(rho, theta, zeta + k*zeta_period) = Rot_z(k*W*zeta_period) x with
+            ! W = axis_winding, so a target may sit in any field-period sector.
+            ! Rotate it back into the stored wedge, where the seed scan resolves,
+            ! and shift the solved zeta by the same number of periods. The
+            ! geometric angle fixes the sector only up to whole turns of W: try
+            ! each of the W candidates and keep the best root.
+            best_res = huge(1.0_dp)
+            do k = 0, self%axis_winding - 1
+                sector = floor((modulo(atan2(x_target(2), x_target(1)), TWOPI) + &
+                                TWOPI*real(k, dp))/(self%axis_winding*zeta_period))
+                phi_shift = self%axis_winding*zeta_period*real(sector, dp)
+                ca = cos(phi_shift)
+                sa = sin(phi_shift)
+                x_wedge(1) = ca*x_target(1) + sa*x_target(2)
+                x_wedge(2) = -sa*x_target(1) + ca*x_target(2)
+                x_wedge(3) = x_target(3)
+                call chartmap_initial_guess_cartesian_3d(self, x_wedge, u_try)
+                call chartmap_refine_cart_seed(self, x_wedge, zeta_period, u_try)
+                ! Accept on the final residual, not on the solver exit path: the
+                ! Newton step-size exit fires once steps reach tol_step in chart
+                ! units, which on a reactor-size chart is a Cartesian residual of
+                ! order |dx/du|*tol_step, well above tol_res yet far below the
+                ! documented inverse tolerance. A target the chart cannot represent
+                ! keeps a residual orders of magnitude above the accept tolerance
+                ! and stays rejected. The threshold carries the solver's own
+                ! convergence floors (tol_newton and the scale-aware term) so a root
+                ! the Newton legitimately declares converged is never rejected here.
+                call chartmap_solve_cart(self, x_wedge, u_try(1), u_try(2), u_try(3), &
+                                         ierr_try, trace .and. k == 0)
+                call chartmap_eval_cart(self, u_try, x_round)
+                res_norm = sqrt(sum((x_wedge - x_round)**2))
+                accept_tol = max(chartmap_invert_accept_tol, self%tol_newton, &
+                                 100.0_dp*epsilon(1.0_dp)*sqrt(sum(x_wedge**2)))
+                if (res_norm >= accept_tol .or. res_norm >= best_res) cycle
+                best_res = res_norm
+                u = u_try
+                u(3) = u_try(3) + zeta_period*real(sector, dp)
+                ierr = chartmap_from_cyl_ok
+            end do
             if (ierr /= chartmap_from_cyl_ok) return
-            u = u_try
             u(1) = min(max(u(1), 0.0_dp), 1.0_dp)
             u(2) = modulo(u(2), TWOPI)
-            u(3) = modulo(u(3) + phi_shift, TWOPI)
+            u(3) = modulo(u(3), TWOPI)
             return
         end if
 

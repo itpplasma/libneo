@@ -279,6 +279,11 @@ target_link_libraries(test_chartmap_full_torus.x neo)
 add_test(NAME test_chartmap_full_torus COMMAND test_chartmap_full_torus.x)
 set_tests_properties(test_chartmap_full_torus PROPERTIES LABELS "unit;chartmap")
 
+add_executable(test_chartmap_axis_winding.x source/test_chartmap_axis_winding.f90)
+target_link_libraries(test_chartmap_axis_winding.x neo)
+add_test(NAME test_chartmap_axis_winding COMMAND test_chartmap_axis_winding.x)
+set_tests_properties(test_chartmap_axis_winding PROPERTIES LABELS "unit;chartmap")
+
 add_executable(test_chartmap_coordinates.x source/test_chartmap_coordinates.f90)
 target_link_libraries(test_chartmap_coordinates.x neo ${MAGFIE_LIB})
 
