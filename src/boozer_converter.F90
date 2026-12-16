@@ -41,6 +41,7 @@ module boozer_sub
     public :: splint_boozer_coord
     public :: splint_boozer_coord_device
     public :: splint_boozer_rk_device, boozer_rk_device_supported
+    public :: build_rk_tables_from_boozer
     public :: splint_boozer_rmix_device, boozer_rmix_field_t
     public :: get_boozer_batch_splines
     public :: reset_boozer_batch_splines
@@ -1445,6 +1446,79 @@ contains
             allocate (grid(n1, n2, n3, n4))
         end if
     end subroutine ensure_grid_4d
+
+    !> Fill the compact single-precision RK tables of boozer_rk_tables from
+    !> the Boozer splines of get_boozer_coordinates, so that a VMEC field can
+    !> run the native CUDA RK path, which a chartmap otherwise supplies through
+    !> its rk_* variables. The grid spans s in [BOOZER_S_MIN, 1], theta in
+    !> [0, 2 pi] and one field period in phi, endpoints included; the
+    !> block-cubic tables need n - 1 divisible by 3 in every direction.
+    subroutine build_rk_tables_from_boozer(n_s, n_theta, n_phi)
+        use, intrinsic :: iso_fortran_env, only: sp => real32
+        use boozer_rk_tables, only: rk_field_table, rk_profile_table, &
+                           rk_num_points, rk_x_min, rk_h_step, rk_inv_h_step, rk_period, &
+                                    rk_inv_period, rk_tables_ready
+        integer, intent(in) :: n_s, n_theta, n_phi
+
+        real(dp), parameter :: twopi = 2.0_dp*acos(-1.0_dp)
+        real(dp) :: h(3), s, theta, phi
+        real(dp) :: A_theta, A_phi, dA_theta_dr, dA_phi_dr, d2A_phi_dr2, d3A_phi_dr3
+        real(dp) :: B_th, dB_th, d2B_th, B_ph, dB_ph, d2B_ph, Bmod, B_r
+        real(dp) :: dBmod(3), d2Bmod(6), dB_r(3), d2B_r(6)
+        integer :: i_s, i_theta, i_phi, base
+
+        if (any(mod([n_s, n_theta, n_phi] - 1, 3) /= 0) .or. &
+            any([n_s, n_theta, n_phi] < 4)) &
+          error stop "build_rk_tables_from_boozer: n - 1 must be a positive multiple of 3"
+        if (.not. (aphi_batch_spline_ready .and. field3d_batch_spline_ready)) &
+            error stop "build_rk_tables_from_boozer: Boozer splines not initialized"
+
+        h = [(1.0_dp - BOOZER_S_MIN)/real(n_s - 1, dp), &
+             twopi/real(n_theta - 1, dp), &
+             twopi/real(boozer_state%nper, dp)/real(n_phi - 1, dp)]
+        if (allocated(rk_field_table)) then
+            !$acc exit data delete(rk_field_table)
+            deallocate (rk_field_table)
+        end if
+        if (allocated(rk_profile_table)) then
+            !$acc exit data delete(rk_profile_table)
+            deallocate (rk_profile_table)
+        end if
+        allocate (rk_field_table(2*n_s*n_theta*n_phi), rk_profile_table(6*n_s))
+
+        do i_phi = 1, n_phi
+            phi = h(3)*real(i_phi - 1, dp)
+            do i_theta = 1, n_theta
+                theta = h(2)*real(i_theta - 1, dp)
+                do i_s = 1, n_s
+                    s = BOOZER_S_MIN + h(1)*real(i_s - 1, dp)
+                    call splint_boozer_coord(s, theta, phi, 0, A_theta, A_phi, &
+                                       dA_theta_dr, dA_phi_dr, d2A_phi_dr2, d3A_phi_dr3, &
+                                             B_th, dB_th, d2B_th, B_ph, dB_ph, d2B_ph, &
+                                             Bmod, dBmod, d2Bmod, B_r, dB_r, d2B_r)
+                    base = 2*((i_s - 1) + n_s*((i_theta - 1) + n_theta*(i_phi - 1)))
+                    rk_field_table(base + 1) = real(Bmod, sp)
+                    rk_field_table(base + 2) = real(dBmod(1), sp)
+                    if (i_theta == 1 .and. i_phi == 1) then
+                        rk_profile_table(6*(i_s - 1) + 1:6*i_s) = real( &
+                                         [A_phi, dA_phi_dr, B_th, dB_th, B_ph, dB_ph], sp)
+                    end if
+                end do
+            end do
+        end do
+
+        rk_num_points = [n_s, n_theta, n_phi]
+        rk_x_min = [BOOZER_S_MIN, 0.0_dp, 0.0_dp]
+        rk_h_step = h
+        rk_inv_h_step = 1.0_dp/h
+        rk_period = h*real(rk_num_points - 1, dp)
+        rk_inv_period = 1.0_dp/rk_period
+        !$acc update device(rk_num_points, rk_x_min, rk_h_step, &
+        !$acc& rk_inv_h_step, rk_period, rk_inv_period)
+        !$acc enter data copyin(rk_field_table, rk_profile_table)
+        rk_tables_ready = .true.
+        !$acc update device(rk_tables_ready)
+    end subroutine build_rk_tables_from_boozer
 
     subroutine reset_boozer_batch_splines
         use boozer_rk_tables, only: rk_field_table, rk_profile_table, &
