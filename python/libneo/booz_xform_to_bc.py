@@ -69,6 +69,9 @@ def convert_boozmn_to_bc(boozmn, output, *, precision=16):
         raise ValueError("ixn_b is not a multiple of nfp_b")
     n = n_full // nfp
     flux = float(d["phi_b"][-1])
+    if flux == 0.0:
+        # Python booz_xform writes zero flux unless read_wout(..., flux=True).
+        raise ValueError("boozmn holds no toroidal flux (phi_b is zero)")
     iota = d["iota_b"][idx]
     g_cov = d["bvco_b"][idx]
     i_cov = d["buco_b"][idx]
