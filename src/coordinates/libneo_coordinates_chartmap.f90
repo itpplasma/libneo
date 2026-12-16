@@ -40,11 +40,14 @@ module libneo_coordinates_chartmap
     integer, parameter, public :: CHARTMAP_OUTSIDE = 2
     integer, parameter, public :: CHARTMAP_NO_ROOT = 3
 
-    ! A located root has residual below an absolute tolerance OR below this fraction
-    ! of a radial cell |dx/drho| (scale-correct near the axis and on reactor-size
-    ! charts where the absolute floor is meaningless). A clamped-edge root within the
-    ! same fraction is CLAMPED_EDGE; a larger residual at rho=1 is OUTSIDE.
+    ! A located root has residual below an absolute tolerance OR below
+    ! chartmap_invert_root_frac of a radial cell |dx/drho| (scale-correct on
+    ! reactor-size charts). An edge root with a residual within
+    ! chartmap_invert_edge_frac of a cell is CLAMPED_EDGE; a larger residual at
+    ! rho=1 is OUTSIDE. The edge fraction is 10 cm on a 2 m minor radius, so as a
+    ! root test it accepts the edge solve's held angles for a target centimetres off.
     real(dp), parameter :: chartmap_invert_edge_frac = 0.05_dp
+    real(dp), parameter :: chartmap_invert_root_frac = 1.0e-8_dp
     real(dp), parameter :: chartmap_invert_accept_tol = 1.0e-6_dp
     ! Warm guesses with rho this close to 1 take the bracketed 1-D edge solve, which
     ! cannot overshoot rho=1 (bracket [rho_lo, 1]); interior guesses take the 3-D
@@ -843,14 +846,15 @@ contains
     ! the single-point inverse the full-orbit pusher needs. The iteration runs in the
     ! pseudo-Cartesian chart w = (X, Y, phi) = (rho cos theta, rho sin theta, phi),
     ! which is regular through the magnetic axis (the polar column dx/dtheta ~ rho
-    ! makes det(Jc) -> 0 at rho = 0; the (X, Y) Jacobian stays finite). Two solver
-    ! paths, both fortnum:
-    !   - warm guess near the edge (rho_guess within an edge band of 1): a bracketed
-    !     1-D radial solve on [rho_lo, 1], so the radius cannot overshoot past 1.
-    !   - otherwise: a 3-D multiroot_hybrid in w with the analytic Jacobian built
-    !     from covariant_basis. The callback rejects any rho > 1 trial (large
-    !     residual) so the line search cannot accept a clamped-edge point.
-    ! On warm-path failure, fall back to the cold multi-seed chartmap_invert_cart.
+    ! makes det(Jc) -> 0 at rho = 0; the (X, Y) Jacobian stays finite). Solver
+    ! paths, all fortnum:
+    !   - a 3-D multiroot_hybrid in w with the analytic Jacobian built from
+    !     covariant_basis. The callback rejects any rho > 1 trial (large residual)
+    !     so the line search cannot accept a clamped-edge point.
+    !   - if that fails and the warm guess is within an edge band of 1: a bracketed
+    !     1-D radial solve on [rho_lo, 1] along the guess angles, which classifies a
+    !     target past the edge as clamped.
+    !   - otherwise the cold multi-seed chartmap_invert_cart.
     ! geom_status is GEOMETRIC ONLY (located / clamped-edge / outside / no-root); it
     ! never encodes a confinement loss.
     subroutine chartmap_invert_cart_warm(self, x, u_guess, u, geom_status)
@@ -876,15 +880,22 @@ contains
         ! field-period seam, whereas atan2(y, x) is always in-wedge and differs from
         ! logical phi only by the Boozer shift O(0.1 rad). For the cyl/vmec charts
         ! zeta IS the geometric angle, so the seed is exact.
+        call chartmap_invert_interior_3d(self, x, u_guess, u_try, res_try, converged)
+        call keep_best(u_try, res_try, u, res_best, have_root)
+        if (converged) go to 100
+
+        ! The 3-D solve cannot reach a target past the edge. The radial solve pins
+        ! it at rho = 1, and within the clamped-edge band the cold multi-seed cannot
+        ! do better and would only cost time on every gyro-excursion past the edge.
         if (u_guess(1) >= 1.0_dp - chartmap_invert_edge_band) then
             call chartmap_invert_edge_1d(self, x, u_guess, u_try, res_try, converged)
             call keep_best(u_try, res_try, u, res_best, have_root)
             if (converged) go to 100
+            if (u(1) >= 1.0_dp) then
+                if (res_best < chartmap_invert_edge_frac*chartmap_radial_scale(self, u)) &
+                    go to 100
+            end if
         end if
-
-        call chartmap_invert_interior_3d(self, x, u_guess, u_try, res_try, converged)
-        call keep_best(u_try, res_try, u, res_best, have_root)
-        if (converged) go to 100
 
         call chartmap_invert_cold(self, x, u_try, res_try, converged)
         call keep_best(u_try, res_try, u, res_best, have_root)
@@ -1040,8 +1051,8 @@ contains
         real(dp), intent(in) :: res_norm
         real(dp) :: rscale
         rscale = chartmap_radial_scale(self, u)
-        located = res_norm < chartmap_invert_accept_tol .or. &
-                  (rscale > 0.0_dp .and. res_norm < chartmap_invert_edge_frac*rscale)
+        located = res_norm < max(chartmap_invert_accept_tol, &
+                                 chartmap_invert_root_frac*rscale)
     end function chartmap_root_located
 
     ! fortnum multiroot callback: F(w) = x(w) - x_target with the analytic Jacobian
@@ -1180,15 +1191,16 @@ contains
     ! cell fraction -> CLAMPED_EDGE; a larger residual at rho = 1 -> OUTSIDE.
     pure integer function chartmap_classify_root(rho, res_norm, rscale) result(status)
         real(dp), intent(in) :: rho, res_norm, rscale
-        logical :: located, at_edge
+        logical :: located, near, at_edge
 
-        located = res_norm < chartmap_invert_accept_tol .or. &
-                  (rscale > 0.0_dp .and. res_norm < chartmap_invert_edge_frac*rscale)
+        located = res_norm < max(chartmap_invert_accept_tol, &
+                                 chartmap_invert_root_frac*rscale)
+        near = res_norm < chartmap_invert_edge_frac*rscale
         at_edge = rho >= 1.0_dp - chartmap_invert_edge_frac
 
         if (located .and. .not. at_edge) then
             status = CHARTMAP_LOCATED
-        else if (located .and. at_edge) then
+        else if ((located .or. near) .and. at_edge) then
             status = CHARTMAP_CLAMPED_EDGE
         else if (at_edge) then
             status = CHARTMAP_OUTSIDE
