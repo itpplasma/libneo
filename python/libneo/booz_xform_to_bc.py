@@ -6,7 +6,8 @@ Inverse of bc_to_booz_xform, with the same conventions:
   surface functions:   iota_b, buco_b, bvco_b at full-grid index jlist - 1
   Jpol/nper [A]      = bvco_b [T m] * 2 pi/(mu_0 nfp)
   Itor [A]           = buco_b [T m] * 2 pi/mu_0
-  vmns, vmnc [ ]     = pmns_b, pmnc_b [rad] * nfp/(2 pi)
+  vmns, vmnc [ ]     = -pmns_b, -pmnc_b [rad] * nfp/(2 pi): .bc holds
+                       (phi_B - phi) nfp/(2 pi), booz_xform p = phi - zeta_B
   n                  = ixn_b/nfp
   flux [T m^2]       = phi_b at the edge
 
@@ -69,6 +70,9 @@ def convert_boozmn_to_bc(boozmn, output, *, precision=16):
         raise ValueError("ixn_b is not a multiple of nfp_b")
     n = n_full // nfp
     flux = float(d["phi_b"][-1])
+    if flux == 0.0:
+        # Python booz_xform writes zero flux unless read_wout(..., flux=True).
+        raise ValueError("boozmn holds no toroidal flux (phi_b is zero)")
     iota = d["iota_b"][idx]
     g_cov = d["bvco_b"][idx]
     i_cov = d["buco_b"][idx]
@@ -93,7 +97,7 @@ def convert_boozmn_to_bc(boozmn, output, *, precision=16):
                                   i_cov[k] * TWOPI / MU0, 0.0, vprime / nfp,
                                   precision=precision)
         _append_boozer_block(str(out), m, n, rmnc[k], rmns[k], zmnc[k], zmns[k],
-                             pmnc[k] * nfp / TWOPI, pmns[k] * nfp / TWOPI,
+                             -pmnc[k] * nfp / TWOPI, -pmns[k] * nfp / TWOPI,
                              bmnc[k], bmns[k], precision=precision)
 
 

@@ -219,7 +219,8 @@ def test_symmetric_bc_writes_modes_with_booz_xform_signs(tmp_path):
     surface = 1
     theta = 0.37
     zeta = 0.21
-    scale = 2.0 * np.pi / bc.nper
+    # booz_xform's p = phi - zeta_B, the .bc phase (phi_B - phi) N/(2 pi).
+    scale = -2.0 * np.pi / bc.nper
     angle = mode_m * theta - d["ixn"] * zeta
     np.testing.assert_allclose(
         np.sum(d["bmnc"][surface] * np.cos(angle)),
@@ -288,7 +289,7 @@ def test_asymmetric_bc_writes_phase_coefficients_with_booz_xform_signs(tmp_path)
     np.testing.assert_array_equal(d["ixm"], mode_m)
     np.testing.assert_array_equal(d["ixn"], mode_n * bc.nper)
 
-    scale = 2.0 * np.pi / bc.nper
+    scale = -2.0 * np.pi / bc.nper
     np.testing.assert_allclose(d["pmns"], np.asarray(vmns) * scale)
     np.testing.assert_allclose(d["pmnc"], np.asarray(vmnc) * scale)
 
