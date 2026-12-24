@@ -30,11 +30,13 @@ contains
     subroutine axis_bmod_init(b, wout_file)
         use nctools_module, only: nc_open, nc_close, nc_get, nc_inq_dim
         use netcdf, only: nf90_inq_varid, NF90_NOERR
+        use equilibrium_files, only: equilibrium_format, FORMAT_VMEC
         type(axis_bmod_t), intent(out) :: b
         character(len=*), intent(in) :: wout_file
         integer :: ncid, lens(2), lasym, varid
         real(dp), allocatable :: buf(:, :), axm(:), axn(:)
 
+        if (equilibrium_format(wout_file) /= FORMAT_VMEC) return
         call nc_open(trim(wout_file), ncid)
         if (nf90_inq_varid(ncid, 'bmnc', varid) == NF90_NOERR) then
             call nc_inq_dim(ncid, 'bmnc', lens)

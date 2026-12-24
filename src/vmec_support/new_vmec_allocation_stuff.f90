@@ -4,38 +4,25 @@ contains
   subroutine new_allocate_vmec_stuff
 !
   use new_vmec_stuff_mod
-  use nctools_module
-  use netcdf, only : nf90_open, NF90_NOWRITE
+  use equilibrium_base, only : equilibrium_t, vmec_state_t
+  use equilibrium_files, only : open_equilibrium
 !
-  integer :: ncid, status
-  integer, dimension(2) :: lens
-  integer :: len_axis
+  class(equilibrium_t), allocatable :: source
+  type(vmec_state_t) :: st
   character(len=1000) :: filename
 !
   filename = netcdffile
   if (len_trim(filename) == 0) filename = 'wout.nc'
-  status = nf90_open(trim(filename), NF90_NOWRITE, ncid)
-  if(status /= nf90_noerr) then
-    print *, "new_allocate_vmec_stuff: could not find VMEC NetCDF file"
-    print *, trim(nf90_strerror(status))
-    print *, trim(filename)
-    error stop
-  end if
+  call open_equilibrium(trim(filename), source)
+  call source%state(st)
 !
-  call nc_inq_dim(ncid, 'lmns', lens)
-  call nc_inq_dim(ncid, 'raxis_cc', len_axis)
-!
-  call nc_get(ncid, 'nfp', nper)
-!
-  call nc_get(ncid, 'Rmajor_p', rmajor)
-!
-  nstrm=lens(1)
-  nsurfm=lens(2)
+  nper=st%nfp
+  rmajor=st%rmajor
+  nstrm=st%mnmax
+  nsurfm=st%ns
   kpar=nsurfm-1
-  ntor_axis=len_axis-1
+  ntor_axis=size(st%raxis_cc)-1
   rmajor=rmajor*vmec_RZ_scale
-!
-  call nc_close(ncid)
 !
   allocate(axm(nstrm),axn(nstrm),soa(0:kpar))
   allocate(aiota(0:kpar),sps(0:kpar),phi(0:kpar),s(0:kpar))

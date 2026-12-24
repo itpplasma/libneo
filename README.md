@@ -13,6 +13,8 @@ change.
 - Magnetic-field representations and readers: G-EQDSK, VMEC `wout`, Boozer
   (`.bc`, `boozmn`), chartmap, mgrid, SPECTRE, JOREK, coil files and
   Biot-Savart fields (`src/field`, `src/magfie`).
+- Flux-surface equilibria from VMEC, DESC and GVEC files behind one abstract type
+  (`src/equilibrium`, [doc/equilibrium.md](doc/equilibrium.md)).
 - Coordinate systems and conversions, including VMEC, chartmap and geometric
   flux coordinates (`src/coordinates`).
 - Converters from EFIT/G-EQDSK and Hamada coordinates to Boozer coordinates

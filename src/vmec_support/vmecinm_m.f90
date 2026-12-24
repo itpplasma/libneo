@@ -40,20 +40,21 @@ contains
         !use math_constants, only: PI
         use new_vmec_stuff_mod, only: netcdffile, vmec_B_scale, vmec_RZ_scale, rmajor, &
                                       raxis_cc, zaxis_cs, raxis_cs, zaxis_cc
-        use nctools_module, only: nc_open, nc_close, nc_get
+        use equilibrium_base, only: equilibrium_t, vmec_state_t
+        use equilibrium_files, only: open_equilibrium
 
         real(dp), parameter :: fac_b0 = 1d4, fac_r0 = 1d2, EPS = 1d-10, pi=3.14159265358979d0
         ! TODO: Replace pi by math_constants more accurate version. This requires new golden record in SIMPLE
         real(dp) :: fac_b, fac_r
 
-        integer :: nsurfb, nstrb, kparb, ncid, i
+        integer :: nsurfb, nstrb, kparb, i
         real(dp) :: flux
         real(dp), dimension(nstrb) :: axm, axn
         real(dp), dimension(0:kparb) :: sps, aiota, phi, s
-        real(dp), dimension(nstrb, 0:kparb) :: rmnc, zmnc, almnc, lmnc
-        real(dp), dimension(nstrb, 0:kparb) :: rmns, zmns, almns, lmns
-        integer :: lasym_int
-        logical :: lasym
+        real(dp), dimension(nstrb, 0:kparb) :: rmnc, zmnc, almnc
+        real(dp), dimension(nstrb, 0:kparb) :: rmns, zmns, almns
+        class(equilibrium_t), allocatable :: source
+        type(vmec_state_t) :: st
         character(len=1000) :: filename
 
         associate (dummy => nsurfb)
@@ -68,12 +69,9 @@ contains
 
         filename = netcdffile
         if (len_trim(filename) == 0) filename = 'wout.nc'
-        call nc_open(trim(filename), ncid)
+        call open_equilibrium(trim(filename), source)
+        call source%state(st)
 
-        call nc_get(ncid, 'lasym__logical__', lasym_int)
-        lasym = (lasym_int == 1)
-
-        call nc_get(ncid, 'phi', phi)
         ! VMEC zeta is the physical geometric cylindrical azimuth.  Its usual
         ! (s, theta, zeta) chart is nevertheless left-handed (signgs=-1), because
         ! of the poloidal-angle orientation.  For an oriented Jacobian J<0,
@@ -81,46 +79,34 @@ contains
         ! A_theta=-Phi_tor/(2*pi).  This is why SIMPLE stores
         ! torflux=-phi_vmec/(2*pi): no toroidal-angle reversal is involved.
         ! A_phi=-chi then gives iota=-dA_phi/dA_theta=+iota_vmec.
-        phi = -phi/(2*pi)
+        phi = -st%phi/(2*pi)
 
         flux = phi(kparb)
         flux = flux*fac_b*fac_r**2
         phi = phi*fac_b*fac_r**2
         s = phi/flux
 
-        call nc_get(ncid, 'xm', axm)
-        call nc_get(ncid, 'xn', axn)
-        call nc_get(ncid, 'iotaf', aiota)
-        call nc_get(ncid, 'rmnc', rmnc)
-        call nc_get(ncid, 'zmns', zmns)
-        call nc_get(ncid, 'lmns', lmns)
+        axm = real(st%xm, dp)
+        axn = real(st%xn, dp)
+        aiota = st%iotaf
+        rmnc = st%rmnc
+        zmns = st%zmns
+        rmns = st%rmns
+        zmnc = st%zmnc
         ! Exact magnetic axis harmonics (n=0..ntor), independent of the flux
         ! surfaces. Used for the analytic near-axis chartmap limit at s=0.
         if (allocated(raxis_cc)) then
-            call nc_get(ncid, 'raxis_cc', raxis_cc)
-            call nc_get(ncid, 'zaxis_cs', zaxis_cs)
+            raxis_cc = st%raxis_cc
+            zaxis_cs = st%zaxis_cs
         end if
-        if (lasym) then
-            call nc_get(ncid, 'rmns', rmns)
-            call nc_get(ncid, 'zmnc', zmnc)
-            call nc_get(ncid, 'lmnc', lmnc)
-            if (allocated(raxis_cs)) then
-                call nc_get(ncid, 'raxis_cs', raxis_cs)
-                call nc_get(ncid, 'zaxis_cc', zaxis_cc)
-            end if
-        else
-            rmns = 0d0
-            zmnc = 0d0
-            lmnc = 0d0
-            if (allocated(raxis_cs)) then
-                raxis_cs = 0d0
-                zaxis_cc = 0d0
-            end if
+        if (allocated(raxis_cs)) then
+            raxis_cs = st%raxis_cs
+            zaxis_cc = st%zaxis_cc
         end if
         ! Convert half-mesh to full mesh for lambda
         ! added by Christopher Albert, 2020-02-11
-        call lambda_half_to_full_map(lmnc, almnc, kparb)
-        call lambda_half_to_full_map(lmns, almns, kparb)
+        call lambda_half_to_full_map(st%lmnc, almnc, kparb)
+        call lambda_half_to_full_map(st%lmns, almns, kparb)
 
 ! Fallback if rmajor defined by volume is not given
         if (abs(rmajor - 0d0) < EPS) rmajor = rmnc(1, 0)
@@ -134,8 +120,6 @@ contains
             raxis_cs = raxis_cs*fac_r
             zaxis_cc = zaxis_cc*fac_r
         end if
-
-        call nc_close(ncid)
 
     end subroutine vmecin
 

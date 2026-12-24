@@ -447,61 +447,35 @@ contains
         end do
     end subroutine dft_matrix
 
-    subroutine read_primaries(h, wout_file)
-        use nctools_module, only: nc_open, nc_close, nc_get, nc_inq_dim
+    subroutine read_primaries(h, file)
+        use equilibrium_base, only: equilibrium_t, vmec_state_t
+        use equilibrium_files, only: open_equilibrium
         type(boozer_hybrid_t), intent(inout) :: h
-        character(len=*), intent(in) :: wout_file
-        integer :: ncid, lens(2), lasym_int
-        real(dp), allocatable :: axm(:), axn(:), phi(:), buf(:, :)
+        character(len=*), intent(in) :: file
+        class(equilibrium_t), allocatable :: source
+        type(vmec_state_t) :: st
 
-        call nc_open(trim(wout_file), ncid)
-        call nc_inq_dim(ncid, 'rmnc', lens)
-        h%mnmax = lens(1)
-        h%ns = lens(2)
-        call nc_get(ncid, 'nfp', h%nfp)
-        call nc_get(ncid, 'lasym__logical__', lasym_int)
-        h%lasym = lasym_int == 1
-        call nc_get(ncid, 'Rmajor_p', h%rmajor)
-        allocate (axm(h%mnmax), axn(h%mnmax), phi(h%ns), buf(h%mnmax, h%ns))
-        call nc_get(ncid, 'xm', axm)
-        call nc_get(ncid, 'xn', axn)
-        call nc_get(ncid, 'phi', phi)
-        h%phiedge = phi(h%ns)
-        allocate (h%xm(h%mnmax), h%xn(h%mnmax))
-        h%xm = nint(axm)
-        h%xn = nint(axn)
+        call open_equilibrium(file, source)
+        call source%state(st)
+        h%mnmax = st%mnmax
+        h%ns = st%ns
+        h%nfp = st%nfp
+        h%lasym = st%lasym
+        h%rmajor = st%rmajor
+        h%phiedge = st%phi(h%ns - 1)
+        call move_alloc(st%xm, h%xm)
+        call move_alloc(st%xn, h%xn)
         h%mmax = maxval(abs(h%xm))
         h%nmax = maxval(abs(h%xn))/h%nfp
         h%axisym = h%nmax == 0
-        allocate (h%iotas(0:h%ns - 1), h%presf(0:h%ns - 1))
-        call nc_get(ncid, 'iotas', h%iotas)
-        call nc_get(ncid, 'presf', h%presf)
-        call get2('rmnc', h%rmnc)
-        call get2('zmns', h%zmns)
-        call get2('lmns', h%lmns)
-        if (h%lasym) then
-            call get2('rmns', h%rmns)
-            call get2('zmnc', h%zmnc)
-            call get2('lmnc', h%lmnc)
-        else
-            allocate (h%rmns(h%mnmax, 0:h%ns - 1), h%zmnc(h%mnmax, 0:h%ns - 1))
-            allocate (h%lmnc(h%mnmax, 0:h%ns - 1))
-            h%rmns = 0.0_dp
-            h%zmnc = 0.0_dp
-            h%lmnc = 0.0_dp
-        end if
-        call nc_close(ncid)
-
-    contains
-
-        subroutine get2(name, arr)
-            character(len=*), intent(in) :: name
-            real(dp), allocatable, intent(out) :: arr(:, :)
-
-            call nc_get(ncid, name, buf)
-            allocate (arr(h%mnmax, 0:h%ns - 1))
-            arr = buf
-        end subroutine get2
+        call move_alloc(st%iotas, h%iotas)
+        call move_alloc(st%presf, h%presf)
+        call move_alloc(st%rmnc, h%rmnc)
+        call move_alloc(st%zmns, h%zmns)
+        call move_alloc(st%lmns, h%lmns)
+        call move_alloc(st%rmns, h%rmns)
+        call move_alloc(st%zmnc, h%zmnc)
+        call move_alloc(st%lmnc, h%lmnc)
     end subroutine read_primaries
 
     !> Rows (value, d/ds) of the quintic s-spline of c_j/s_j^(p/2) times

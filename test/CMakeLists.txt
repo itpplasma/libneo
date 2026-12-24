@@ -999,6 +999,7 @@ add_subdirectory(polylag)
 add_subdirectory(poincare)
 add_subdirectory(odeint)
 add_subdirectory(spectre)
+add_subdirectory(equilibrium)
 add_subdirectory(jorek)
 
 # Exercise the production projection with an analytic map and independent field weight.
