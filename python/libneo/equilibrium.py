@@ -1,8 +1,8 @@
 """Differentiable equilibrium states from live solvers.
 
 A solver is called through its own API, never through a file, and keeps its own
-derivative: DESC through JAX, VMEC++ through its implicit adjoint (a build with
-Enzyme) and any other solver through a function that returns a :class:`State`.
+derivative: DESC through JAX, VMEC++ and MILCA through their implicit adjoints
+(VMEC++ in a build with Enzyme) and any other solver through a function that returns a :class:`State`.
 libneo adds the Boozer transform with its exact derivative, so ``jax.grad`` runs
 from a Boozer quantity to the parameters of the solver::
 
@@ -79,6 +79,17 @@ def boozer_modes(mboz: int, nboz: int, nfp: int) -> tuple[np.ndarray, np.ndarray
         (m, n * nfp)
         for m in range(mboz)
         for n in range(-nboz if m else 0, nboz + 1)
+    ]
+    xm, xn = np.array(modes).T
+    return xm, xn
+
+
+def vmec_modes(mpol: int, ntor: int, nfp: int) -> tuple[np.ndarray, np.ndarray]:
+    """Mode numbers m = 0..mpol and n (with the field periods) in VMEC's order."""
+    modes = [
+        (m, n * nfp)
+        for m in range(mpol + 1)
+        for n in range(-ntor if m else 0, ntor + 1)
     ]
     xm, xn = np.array(modes).T
     return xm, xn
@@ -210,6 +221,39 @@ def desc_state(eq, ns: int = 201):
             xm=tuple(m for m, _ in modes),
             xn=tuple(n * eq.NFP for _, n in modes),
             nfp=int(eq.NFP),
+        )
+
+    return state
+
+
+def milca_state(
+    library: str | Path, nfp: int, mpol: int, ntor: int, *,
+    elements: int = 8, degree: int = 5, ns: int = 201, prescribe_current: bool = False,
+):
+    """``f(edge_r, edge_z, drive, pressure, phiedge) -> State`` of MILCA's solver.
+
+    ``library`` is MILCA's ``libmilca_operations``. ``edge_r`` and ``edge_z`` are the
+    harmonics of the boundary for the modes of ``vmec_modes(mpol, ntor, nfp)`` in m.
+    ``drive`` holds the coefficients in ascending powers of s of iota, or of the
+    enclosed toroidal current in A with ``prescribe_current``, ``pressure`` those of
+    the pressure in Pa. MILCA differentiates through its implicit adjoint.
+    """
+    import fortad  # noqa: PLC0415
+    import fortad.jax  # noqa: PLC0415
+
+    function = fortad.jax.function(fortad.load(library).op("milca_nested_fixed"))
+    xm, xn = vmec_modes(mpol, ntor, nfp)
+
+    def state(edge_r, edge_z, drive, pressure, phiedge) -> State:
+        rmnc, zmns, lmns, iotas = function(
+            edge_r, edge_z, drive, pressure, jnp.reshape(phiedge, (1,)),
+            nfp=nfp, mpol=mpol, ntor=ntor, elements=elements, degree=degree,
+            ncurr=int(prescribe_current), ns=ns,
+        )
+        return State(
+            rmnc=rmnc, zmns=zmns, lmns=lmns, iotas=iotas,
+            phiedge=jnp.reshape(phiedge, ()),
+            xm=tuple(xm.tolist()), xn=tuple(xn.tolist()), nfp=nfp,
         )
 
     return state

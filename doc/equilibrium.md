@@ -66,7 +66,7 @@ In Python, `libneo.equilibrium` connects it to solvers that run in the same
 process:
 
 ```python
-from libneo.equilibrium import boozer_transform, desc_state, vmecpp_state
+from libneo.equilibrium import boozer_transform, desc_state, milca_state, vmecpp_state
 
 spectrum = boozer_transform()
 
@@ -79,6 +79,11 @@ def f(rbc, zbs):
     wout = vmecpp.run(vmec_input.model_copy(update={"rbc": rbc, "zbs": zbs})).wout
     return loss(spectrum(vmecpp_state(wout), [0.5], 16, 12))
 jax.grad(f, argnums=(0, 1))(rbc, zbs)
+
+# MILCA, derivative by its implicit adjoint, inputs in the modes of vmec_modes
+solve = milca_state("libmilca_operations.so", nfp=2, mpol=6, ntor=3)
+jax.grad(lambda *x: loss(spectrum(solve(*x), [0.5], 16, 12)), argnums=range(5))(
+    edge_r, edge_z, iota, pressure, phiedge)
 ```
 
 | Chain | Against differences of fourth order |
@@ -87,12 +92,15 @@ jax.grad(f, argnums=(0, 1))(rbc, zbs)
 | state to spectrum, VJP against JVP | 9e-14 |
 | DESC coefficients to spectrum | 1e-6 |
 | VMEC++ boundary to spectrum | 5e-7 |
+| MILCA boundary, profiles and flux to spectrum | 1e-10 |
 
 - `desc_state` differentiates at the given coefficients. The force balance
   between them stays with DESC's constraints.
 - VMEC++ differentiates with a fixed m = 1 poloidal gauge. A plain run leaves it
   free, which changes the discrete solution, and differences of plain runs deviate
   by 3e-5 from the gradient.
+- MILCA and VMEC++ agree in |B|_mn to 2e-5 of the mean field on a two-period
+  torus with a beta of about 1 % (101 surfaces in VMEC++, s = 0.3 and 0.7).
 - The operation checks its input but not whether the state is in equilibrium.
 - A solver without a derivative raises an error. Nothing is replaced by finite
   differences.
