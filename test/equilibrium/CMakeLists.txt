@@ -10,3 +10,10 @@ add_test(NAME test_equilibrium_boozer
 
 set_tests_properties(test_equilibrium_sources test_equilibrium_boozer PROPERTIES
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+
+add_executable(test_boozer_operation.x test_boozer_operation.f90)
+target_link_libraries(test_boozer_operation.x PRIVATE neo)
+add_test(NAME test_boozer_operation
+  COMMAND test_boozer_operation.x ${CMAKE_CURRENT_SOURCE_DIR})
+set_tests_properties(test_boozer_operation PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})

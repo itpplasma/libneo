@@ -43,3 +43,57 @@ lambda carry no interpolation error. Consumers read them on
 
 A new source extends `equilibrium_t` with `load`, `harmonics` and `profiles`
 and is added to `equilibrium_files`.
+
+## Equilibria in memory
+
+`mesh_equilibrium_t%set_state` takes the arrays of a `wout` file from a running
+solver. `register_equilibrium(name, eq)` makes any `equilibrium_t` available
+under a name that every reader accepts in place of a file, until
+`release_equilibrium(name)`.
+
+## Derivatives
+
+`libneo_boozer_spectrum` maps an equilibrium state to its Boozer spectrum on
+given surfaces, with value, JVP and VJP behind the C contract `fortad.op.v1` of
+[fortad](https://github.com/lazy-fortran/fortad). The state is
+
+    x = (rmnc, zmns on s_j = j/(ns - 1), lmns, iotas on s_(j-1/2), phiedge)
+
+in the conventions of a VMEC `wout` file, and the result (|B|, nu, |grad s|)_mn,
+iota, B_phi and B_theta. The shared library `libneo_operations` exports it.
+
+In Python, `libneo.equilibrium` connects it to solvers that run in the same
+process:
+
+```python
+from libneo.equilibrium import boozer_transform, desc_state, vmecpp_state
+
+spectrum = boozer_transform()
+
+# DESC, derivative by JAX
+state = desc_state(eq)
+jax.grad(lambda p: loss(spectrum(state(p), [0.5], 16, 12)))(eq.params_dict)
+
+# VMEC++ built with Enzyme, derivative by its implicit adjoint
+def f(rbc, zbs):
+    wout = vmecpp.run(vmec_input.model_copy(update={"rbc": rbc, "zbs": zbs})).wout
+    return loss(spectrum(vmecpp_state(wout), [0.5], 16, 12))
+jax.grad(f, argnums=(0, 1))(rbc, zbs)
+```
+
+| Chain | Against differences of fourth order |
+| --- | --- |
+| state to spectrum, JVP | 7e-10 |
+| state to spectrum, VJP against JVP | 9e-14 |
+| DESC coefficients to spectrum | 1e-6 |
+| VMEC++ boundary to spectrum | 5e-7 |
+
+- `desc_state` differentiates at the given coefficients. The force balance
+  between them stays with DESC's constraints.
+- VMEC++ differentiates with a fixed m = 1 poloidal gauge. A plain run leaves it
+  free, which changes the discrete solution, and differences of plain runs deviate
+  by 3e-5 from the gradient.
+- The operation checks its input but not whether the state is in equilibrium.
+- A solver without a derivative raises an error. Nothing is replaced by finite
+  differences.
+- Another solver needs only a function that returns a `State`.

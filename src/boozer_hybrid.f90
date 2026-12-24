@@ -48,6 +48,7 @@ module boozer_hybrid
     private
 
     public :: boozer_hybrid_t, hybrid_surface_t, boozer_hybrid_init
+    public :: boozer_hybrid_init_state
     public :: hybrid_surface, hybrid_surface_jvp, hybrid_surface_vjp
     public :: hybrid_grid, hybrid_covariant_radial
     public :: hybrid_field_kernel, hybrid_radial_row
@@ -340,14 +341,34 @@ contains
     !> thresholds.
     subroutine boozer_hybrid_init(h, wout_file, mboz, nboz, n_theta, n_phi, route, &
                                   mnu, nnu, res_exact, res_report)
+        use equilibrium_base, only: equilibrium_t, vmec_state_t
+        use equilibrium_files, only: open_equilibrium
         type(boozer_hybrid_t), intent(out) :: h
         character(len=*), intent(in) :: wout_file
         integer, intent(in) :: mboz, nboz
         integer, intent(in), optional :: n_theta, n_phi, route, mnu, nnu
         real(dp), intent(in), optional :: res_exact, res_report
+        class(equilibrium_t), allocatable :: source
+        type(vmec_state_t) :: st
+
+        call open_equilibrium(wout_file, source)
+        call source%state(st)
+        call boozer_hybrid_init_state(h, st, mboz, nboz, n_theta, n_phi, route, &
+                                      mnu, nnu, res_exact, res_report)
+    end subroutine boozer_hybrid_init
+
+    !> The same for harmonics in memory. st is moved into h.
+    subroutine boozer_hybrid_init_state(h, st, mboz, nboz, n_theta, n_phi, route, &
+                                        mnu, nnu, res_exact, res_report)
+        use equilibrium_base, only: vmec_state_t
+        type(boozer_hybrid_t), intent(out) :: h
+        type(vmec_state_t), intent(inout) :: st
+        integer, intent(in) :: mboz, nboz
+        integer, intent(in), optional :: n_theta, n_phi, route, mnu, nnu
+        real(dp), intent(in), optional :: res_exact, res_report
         integer :: a, m, n, k
 
-        call read_primaries(h, wout_file)
+        call take_state(h, st)
         if (present(route)) h%route = route
         if (h%route < SFL_COVARIANT .or. h%route > SFL_PEST) &
             error stop 'boozer_hybrid_init: unknown route'
@@ -422,7 +443,7 @@ contains
         end do
         call dft_matrix(h%nt, h%ft)
         call dft_matrix(h%np, h%fp)
-    end subroutine boozer_hybrid_init
+    end subroutine boozer_hybrid_init_state
 
     pure integer function fftfreq(k, n)
         integer, intent(in) :: k, n
@@ -447,16 +468,11 @@ contains
         end do
     end subroutine dft_matrix
 
-    subroutine read_primaries(h, file)
-        use equilibrium_base, only: equilibrium_t, vmec_state_t
-        use equilibrium_files, only: open_equilibrium
+    subroutine take_state(h, st)
+        use equilibrium_base, only: vmec_state_t
         type(boozer_hybrid_t), intent(inout) :: h
-        character(len=*), intent(in) :: file
-        class(equilibrium_t), allocatable :: source
-        type(vmec_state_t) :: st
+        type(vmec_state_t), intent(inout) :: st
 
-        call open_equilibrium(file, source)
-        call source%state(st)
         h%mnmax = st%mnmax
         h%ns = st%ns
         h%nfp = st%nfp
@@ -476,7 +492,7 @@ contains
         call move_alloc(st%rmns, h%rmns)
         call move_alloc(st%zmnc, h%zmnc)
         call move_alloc(st%lmnc, h%lmnc)
-    end subroutine read_primaries
+    end subroutine take_state
 
     !> Rows (value, d/ds) of the quintic s-spline of c_j/s_j^(p/2) times
     !> s^(p/2), acting on the wout radial index 0:ns-1. half selects the half

@@ -1,6 +1,7 @@
 add_library(equilibrium STATIC
     equilibrium_base.f90
     equilibrium_bspline.f90
+    equilibrium_mesh.f90
     equilibrium_vmec.f90
     equilibrium_desc.f90
     equilibrium_gvec.f90
