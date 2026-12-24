@@ -72,6 +72,7 @@ contains
             zeta_period = TWOPI/real(ccs%num_field_periods, dp)
 
             call check_interior_roundtrip(ccs, zeta_period, nerrors)
+            call check_near_guess(ccs, nerrors)
             call check_full_torus_roundtrip(ccs, nerrors)
             call check_seam_roundtrip(ccs, zeta_period, nerrors)
             call check_near_axis(ccs, zeta_period, nerrors)
@@ -123,6 +124,34 @@ contains
         nerrors = nerrors + nfail
         if (nfail == 0) print *, "  PASS: interior roundtrip recovers u0, LOCATED"
     end subroutine check_interior_roundtrip
+
+    ! A guess within a pusher step of the target must give the root to round-off,
+    ! in and past the edge band, where the solver paths differ.
+    subroutine check_near_guess(ccs, nerrors)
+        type(chartmap_coordinate_system_t), intent(in), target :: ccs
+        integer, intent(inout) :: nerrors
+        real(dp), parameter :: rho_vals(4) = [0.02_dp, 0.3_dp, 0.7_dp, 0.94_dp]
+        real(dp) :: u0(3), x(3), u(3), x_back(3), worst
+        integer :: ir, it, status
+
+        worst = 0.0_dp
+        do ir = 1, size(rho_vals)
+            do it = 0, 6
+                u0 = [rho_vals(ir), 0.9_dp*it, 0.35_dp + 0.2_dp*it]
+                call ccs%evaluate_cart(u0, x)
+                call ccs%invert_cart(x, u0 + [4.0e-3_dp, -3.0e-3_dp, 2.0e-3_dp], u, &
+                                     status)
+                call ccs%evaluate_cart(u, x_back)
+                worst = max(worst, norm2(x_back - x)/norm2(x))
+                if (status /= CHARTMAP_LOCATED) worst = huge(1.0_dp)
+            end do
+        end do
+        print *, "  near guess: largest relative position error", worst
+        if (.not. worst < 1.0e-13_dp) then
+            print *, "  FAIL: near guess"
+            nerrors = nerrors + 1
+        end if
+    end subroutine check_near_guess
 
     ! Full-torus points (issue #395): the lab-frame position of the co-rotating
     ! Boozer chart is 2pi-periodic in zeta, not field-period-periodic, so the
