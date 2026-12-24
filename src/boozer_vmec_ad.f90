@@ -53,6 +53,7 @@ module boozer_vmec_ad
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use spl_three_to_five_sub, only: spl_reg, spl_per
     use boozer_hybrid, only: boozer_hybrid_t, hybrid_surface_t, boozer_hybrid_init, &
+                             boozer_hybrid_init_state, &
                              hybrid_surface, hybrid_surface_jvp, hybrid_surface_vjp, &
                              NSPEC, hybrid_diag_t, hybrid_surface_diag, SFL_COVARIANT, &
                              SFL_JACOBIAN_B2, SFL_JACOBIAN_CONST, SFL_STRAIGHT_CURRENT, &
@@ -67,6 +68,7 @@ module boozer_vmec_ad
     private
 
     public :: boozer_ad_context_t, boozer_wout_tangent_t, boozer_spectrum_t
+    public :: boozer_ad_init_state
     public :: boozer_ad_init, boozer_ad_primal, boozer_ad_jvp, boozer_ad_vjp
     public :: wout_tangent_alloc, spectrum_alloc, boozer_ad_perturb
     public :: boozer_field_kernel, sqrt_g_ss_kernel, boozer_ad_surface_data
@@ -1079,6 +1081,24 @@ contains
 
         call boozer_hybrid_init(ctx%hyb, wout_file, mboz, nboz, n_theta, n_phi, route, &
                                 mnu, nnu)
+        call adopt_hybrid(ctx)
+    end subroutine hybrid_init
+
+    !> Hybrid construction from harmonics in memory, for a live equilibrium
+    !> solver. The equilibrium quality is not checked. st is moved into ctx.
+    subroutine boozer_ad_init_state(ctx, st, mboz, nboz)
+        use equilibrium_base, only: vmec_state_t
+        type(boozer_ad_context_t), intent(out) :: ctx
+        type(vmec_state_t), intent(inout) :: st
+        integer, intent(in) :: mboz, nboz
+
+        call boozer_hybrid_init_state(ctx%hyb, st, mboz, nboz)
+        call adopt_hybrid(ctx)
+    end subroutine boozer_ad_init_state
+
+    subroutine adopt_hybrid(ctx)
+        type(boozer_ad_context_t), intent(inout) :: ctx
+
         associate (h => ctx%hyb)
             ctx%nstrm = h%mnmax
             ctx%kpar = h%ns - 1
@@ -1098,7 +1118,7 @@ contains
             ctx%grid%n_theta = h%nt
             ctx%grid%n_phi = h%np
         end associate
-    end subroutine hybrid_init
+    end subroutine adopt_hybrid
 
     subroutine hybrid_store(sp, j, spec, iota, ci, cg)
         type(boozer_spectrum_t), intent(inout) :: sp

@@ -34,6 +34,10 @@ dev = [
   "pytest",
   "map2disc @ git+https://github.com/itpplasma/map2disc.git@14da2f094ab2505a639b9cd04af57f5c0dbfaa54",
 ]
+equilibrium = [
+  "jax",
+  "fortad @ git+https://github.com/lazy-fortran/fortad.git@584fa8c304d4fc856de49893c763251829cf9042#subdirectory=python",
+]
 docs = [
   "sphinx",
   "sphinx-rtd-theme",

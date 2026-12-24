@@ -1,0 +1,9 @@
+{
+    global:
+        libneo_*_value;
+        libneo_*_jvp;
+        libneo_*_vjp;
+        libneo_*_describe;
+    local:
+        *;
+};

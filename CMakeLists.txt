@@ -355,6 +355,7 @@ add_library(boozer STATIC
     src/boozer_hybrid_routes.f90
     src/boozer_hybrid_quality.f90
     src/boozer_vmec_ad.f90
+    src/boozer_operation.f90
     src/boozer_converter.F90
     src/boozer_regular.f90
     src/boozer_chartmap.f90
@@ -623,3 +624,14 @@ Python_add_library(_magfie WITH_SOABI
 target_link_libraries(_magfie PUBLIC fortranobject magfie neo interpolate)
 add_dependencies(_magfie neo)
 install(TARGETS _magfie DESTINATION .)
+
+# Operations with value, JVP and VJP behind fortad's C contract (fortad.op.v1).
+add_library(neo_operations SHARED $<TARGET_OBJECTS:boozer>)
+target_link_libraries(neo_operations PRIVATE boozer)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(NEO_OPERATIONS_MAP ${CMAKE_CURRENT_SOURCE_DIR}/cmake/neo_operations.map)
+    target_link_options(neo_operations PRIVATE
+        -Wl,--version-script=${NEO_OPERATIONS_MAP} -Wl,--no-undefined)
+    set_property(TARGET neo_operations APPEND PROPERTY LINK_DEPENDS ${NEO_OPERATIONS_MAP})
+endif()
+install(TARGETS neo_operations DESTINATION libneo)
