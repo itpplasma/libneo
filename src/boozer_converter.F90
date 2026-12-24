@@ -1047,9 +1047,8 @@ contains
         use new_vmec_stuff_mod, only: vmec_B_scale, vmec_RZ_scale
         character(len=*), intent(in) :: filename
         type(boozer_hybrid_t) :: h
-        type(hybrid_surface_t) :: sv
-        real(dp), allocatable :: theta(:), phi(:), values(:, :, :), shifts(:, :, :)
-        real(dp) :: rho, covar_scale
+        real(dp), allocatable :: theta(:), phi(:)
+        real(dp) :: covar_scale
         integer :: i, nt, np, mb, nb
 
         call boozer_hybrid_init(h, filename, 1, 0)
@@ -1066,7 +1065,7 @@ contains
         call setup_hybrid_aphi(h)
         nt = n_theta_B - 1
         np = n_phi_B - 1
-        allocate (theta(nt), phi(np), values(5, nt, np), shifts(2, nt, np))
+        allocate (theta(nt), phi(np))
         do i = 1, nt
             theta(i) = real(i - 1, dp)*h_theta_B
         end do
@@ -1085,7 +1084,31 @@ contains
         if (use_del_tp_B) call ensure_grid_4d(delt_delp_B_grid, ns_B, &
                                               n_theta_B, n_phi_B, 2)
         covar_scale = 1.0e6_dp*vmec_B_scale*vmec_RZ_scale
+        !$omp parallel do default(shared) schedule(dynamic)
         do i = 1, ns_B
+            call sample_surface(i)
+        end do
+        !$omp end parallel do
+        call close_grid(bmod_grid)
+        if (use_B_r) then
+            call close_grid(br_grid)
+            call close_grid(sqrt_g_ss_grid)
+        end if
+        do i = 1, 2
+            call close_grid(delt_delp_V_grid(:, :, :, i))
+            if (use_del_tp_B) call close_grid(delt_delp_B_grid(:, :, :, i))
+        end do
+
+    contains
+
+        !> One flux surface of all grids. Every working array is local to the call.
+        subroutine sample_surface(i)
+            integer, intent(in) :: i
+            type(hybrid_surface_t) :: sv
+            real(dp), allocatable :: values(:, :, :), shifts(:, :, :)
+            real(dp) :: rho
+
+            allocate (values(5, nt, np), shifts(2, nt, np))
             rho = max(real(i - 1, dp)*hs_B, sqrt(BOOZER_S_MIN))
             call hybrid_surface(h, rho*rho, sv, with_spectrum=.false.)
             call hybrid_grid(h, sv, theta, phi, values, shifts, use_B_r)
@@ -1104,18 +1127,7 @@ contains
                 delt_delp_B_grid(i, 1:nt, 1:np, 1) = values(4, :, :)
                 delt_delp_B_grid(i, 1:nt, 1:np, 2) = values(5, :, :)
             end if
-        end do
-        call close_grid(bmod_grid)
-        if (use_B_r) then
-            call close_grid(br_grid)
-            call close_grid(sqrt_g_ss_grid)
-        end if
-        do i = 1, 2
-            call close_grid(delt_delp_V_grid(:, :, :, i))
-            if (use_del_tp_B) call close_grid(delt_delp_B_grid(:, :, :, i))
-        end do
-
-    contains
+        end subroutine sample_surface
 
         subroutine close_grid(v)
             real(dp), intent(inout) :: v(:, :, :)
@@ -1227,15 +1239,6 @@ contains
             allocate (Bcovar_symfl(3, ns_B, n_theta_B, n_phi_B))
         end if
 
-        allocate (Bcovar_theta_V(n_theta_B, n_phi_B))
-        allocate (Bcovar_varphi_V(n_theta_B, n_phi_B))
-        allocate (bmod_Vg(n_theta_B, n_phi_B))
-        allocate (alam_2D(n_theta_B, n_phi_B))
-        if (use_B_r) allocate (sqrt_g_ss(n_theta_B, n_phi_B))
-        allocate (deltheta_BV_Vg(n_theta_B, n_phi_B))
-        allocate (delphi_BV_Vg(n_theta_B, n_phi_B))
-        allocate (perqua_2D(nqua, n_theta_B, n_phi_B))
-
 ! allocate data arrays for Boozer data:
         if (.not. allocated(s_Bcovar_tp_B)) &
             allocate (s_Bcovar_tp_B(2, ns_s_B + 1, ns_B))
@@ -1248,6 +1251,21 @@ contains
         if (use_del_tp_B) call ensure_grid_4d(delt_delp_B_grid, ns_B, n_theta_B, &
                                               n_phi_B, 2)
 
+        !$omp parallel default(shared) private(i_rho, i_theta, i_phi, s, theta, varphi, &
+        !$omp& A_theta, A_phi, dA_theta_ds, dA_phi_ds, aiota, sqg, alam, dl_ds, dl_dt, &
+        !$omp& dl_dp, Bctrvr_vartheta, Bctrvr_varphi, Bcovar_r, Bcovar_vartheta, &
+        !$omp& Bcovar_varphi, Bcovar_vartheta_B, Bcovar_varphi_B, Bcovar_theta_V, &
+        !$omp& Bcovar_varphi_V, bmod_Vg, alam_2D, sqrt_g_ss, deltheta_BV_Vg, &
+        !$omp& delphi_BV_Vg, perqua_2D)
+        allocate (Bcovar_theta_V(n_theta_B, n_phi_B))
+        allocate (Bcovar_varphi_V(n_theta_B, n_phi_B))
+        allocate (bmod_Vg(n_theta_B, n_phi_B))
+        allocate (alam_2D(n_theta_B, n_phi_B))
+        if (use_B_r) allocate (sqrt_g_ss(n_theta_B, n_phi_B))
+        allocate (deltheta_BV_Vg(n_theta_B, n_phi_B))
+        allocate (delphi_BV_Vg(n_theta_B, n_phi_B))
+        allocate (perqua_2D(nqua, n_theta_B, n_phi_B))
+        !$omp do schedule(dynamic)
         do i_rho = 1, ns_B
             rho_tor(i_rho) = max(real(i_rho - 1, dp)*hs_B, rho_min)
             s = rho_tor(i_rho)**2
@@ -1311,15 +1329,16 @@ contains
             end if
 
         end do
+        !$omp end do
+        if (use_B_r) deallocate (sqrt_g_ss)
+        deallocate (Bcovar_theta_V, Bcovar_varphi_V, bmod_Vg, alam_2D, &
+                    deltheta_BV_Vg, delphi_BV_Vg, perqua_2D)
+        !$omp end parallel
 
         if (use_B_r) then
             call compute_br_from_symflux(rho_tor, aiota_arr, Gfunc, Bcovar_symfl)
             deallocate (aiota_arr, Gfunc, Bcovar_symfl)
         end if
-
-        if (use_B_r) deallocate (sqrt_g_ss)
-        deallocate (Bcovar_theta_V, Bcovar_varphi_V, bmod_Vg, alam_2D, &
-                    deltheta_BV_Vg, delphi_BV_Vg, perqua_2D)
 
         print *, 'done'
 

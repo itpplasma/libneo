@@ -39,6 +39,12 @@ if(ENABLE_OPENACC AND CMAKE_Fortran_COMPILER_ID STREQUAL "NVHPC")
         -gpu=${LIBNEO_OPENACC_GPU_ARCH},${_libneo_openacc_mem_option})
 endif()
 
+# Without it the compiler skips the OpenMP directives here and in vmec_support and
+# boozer, which inherit it: loops run serially and threadprivate data is shared.
+if(ENABLE_OPENMP)
+    target_link_libraries(interpolate PUBLIC OpenMP::OpenMP_Fortran)
+endif()
+
 set_property(TARGET interpolate PROPERTY
     INTERFACE_INCLUDE_DIRECTORIES ${CMAKE_Fortran_MODULE_DIRECTORY})
 # The specialised kernels repeat the general kernels' operations in the same

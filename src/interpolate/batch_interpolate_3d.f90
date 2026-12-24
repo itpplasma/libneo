@@ -146,13 +146,12 @@ contains
         ! Build each quantity in place, directly into spl%coeff(iq,...), so no
         ! full-size temporary coefficient array is held (it doubled peak memory:
         ! ~24 GB for the reactor chartmap and caused OOM during field loading).
+        ! Every line along one dimension is independent of the others.
         do iq = 1, n_quantities
+            !$omp parallel default(shared) private(i1, i2, i3, k2, k3, splcoe)
             ! Spline over x3 first
-            allocate (splcoe(0:N3_order, n3), stat=istat)
-            if (istat /= 0) then
-                error stop "construct_batch_splines_3d: Allocation failed for splcoe"
-            end if
-
+            allocate (splcoe(0:N3_order, n3))
+            !$omp do collapse(2) schedule(static)
             do i2 = 1, n2
                 do i1 = 1, n1
                     splcoe(0, :) = y_batch(i1, i2, :, iq)
@@ -164,14 +163,12 @@ contains
                     spl%coeff(iq, 0, 0, :, i1, i2, :) = splcoe
                 end do
             end do
+            !$omp end do
             deallocate (splcoe)
 
             ! Spline over x2 second
-            allocate (splcoe(0:N2_order, n2), stat=istat)
-            if (istat /= 0) then
-                error stop "construct_batch_splines_3d: Allocation failed for splcoe"
-            end if
-
+            allocate (splcoe(0:N2_order, n2))
+            !$omp do collapse(2) schedule(static)
             do i3 = 1, n3
                 do i1 = 1, n1
                     do k3 = 0, N3_order
@@ -185,14 +182,12 @@ contains
                     end do
                 end do
             end do
+            !$omp end do
             deallocate (splcoe)
 
             ! Spline over x1 last - store in STANDARD order for consistency
-            allocate (splcoe(0:N1_order, n1), stat=istat)
-            if (istat /= 0) then
-                error stop "construct_batch_splines_3d: Allocation failed for splcoe"
-            end if
-
+            allocate (splcoe(0:N1_order, n1))
+            !$omp do collapse(2) schedule(static)
             do i3 = 1, n3
                 do i2 = 1, n2
                     do k3 = 0, N3_order
@@ -208,7 +203,9 @@ contains
                     end do
                 end do
             end do
+            !$omp end do
             deallocate (splcoe)
+            !$omp end parallel
         end do
     end subroutine construct_batch_splines_3d_legacy
 
