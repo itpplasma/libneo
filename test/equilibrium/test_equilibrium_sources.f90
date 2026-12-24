@@ -68,15 +68,17 @@ contains
             call check(err(q) <= tolerance(q)*scale(q), name//' '//trim(QUANTITY(q)))
         end do
 
-        ! state() holds the same functions, R on the full and lambda on the half mesh
+        ! state() holds the same functions, R on the full and lambda on the half mesh. Its
+        ! radii may differ from j/10 by rounding.
         eq%ns_state = 11
         call eq%state(st)
         call allocate_harmonics(h, st%mnmax)
         j = 3.0_dp
         call eq%harmonics(j/10.0_dp, h)
-        call check(maxval(abs(st%rmnc(:, 3) - h%rc)) == 0.0_dp, name//' state R')
+        call check(maxval(abs(st%rmnc(:, 3) - h%rc)) <= TOL*maxval(abs(h%rc)), name//' state R')
         call eq%harmonics((j - 0.5_dp)/10.0_dp, h)
-        call check(maxval(abs(st%lmns(:, 3) - h%ls)) == 0.0_dp, name//' state lambda')
+        call check(maxval(abs(st%lmns(:, 3) - h%ls)) <= TOL*maxval(abs(h%ls)), &
+                   name//' state lambda')
         call check(abs(st%phi(10) - eq%phiedge) <= TOL*abs(eq%phiedge), name//' state flux')
     end subroutine compare
 
