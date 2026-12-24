@@ -433,10 +433,11 @@ if(NOT LIBNEO_BUILD_NUMERICS)
     return()
 endif()
 
-# Aggregate libneo core. neo owns only poincare and re-exports every decomposed
+# Aggregate libneo core. neo owns poincare and island_measure and re-exports every decomposed
 # sub-target so monolithic consumers can keep linking LIBNEO::neo.
 add_library(neo STATIC
     src/poincare.f90
+    src/island_measure.f90
 )
 target_link_libraries(neo PUBLIC
     $<TARGET_OBJECTS:neo_polylag>
