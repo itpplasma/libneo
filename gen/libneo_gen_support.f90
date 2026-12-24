@@ -10,7 +10,7 @@ module libneo_gen_support
     use fortsym_kernel, only: kernel_spec_t, emit_kernel
     use fortgen_horner_emit, only: horner_kernel_spec_t, emit_horner_kernel
     use fortgen_derivative_set, only: partials, radial_mixed
-    use fortgen_kernel_target, only: TARGET_FORTRAN_OPENACC
+    use fortgen_kernel_target, only: TARGET_FORTRAN_CPU, TARGET_FORTRAN_OPENACC
     use fortgen_string, only: fg_str_t => str_t, fortgen_str => str, &
                               fortgen_chars => chars
     implicit none
@@ -113,9 +113,12 @@ contains
     !> a fixed-degree batch spline: value and derivatives up to `order` of the
     !> local polynomial for nq quantities (nq = 0: runtime count). `rmix` asks
     !> for the value, the gradient and the second derivatives along direction 1.
-    subroutine write_spline_leaf(unit, d, degree, nq, order, rmix)
+    !> With lanes the kernel is the vectorizable form for CPUs, else the form for
+    !> CPU and OpenACC device.
+    subroutine write_spline_leaf(unit, d, degree, nq, order, rmix, lanes)
         integer, intent(in) :: unit, d, degree, nq, order
         logical, intent(in) :: rmix
+        logical, intent(in), optional :: lanes
         type(horner_kernel_spec_t) :: spec
         type(fg_str_t) :: source
         character(:), allocatable :: message, name
@@ -145,6 +148,8 @@ contains
         spec%degree(1:d) = degree
         spec%nq = nq
         spec%target = TARGET_FORTRAN_OPENACC
+        if (present(lanes)) spec%lanes = lanes
+        if (spec%lanes) spec%target = TARGET_FORTRAN_CPU
         source = emit_horner_kernel(spec, ok, message)
         if (.not. ok) error stop message
         write (unit, '(a)') ''
