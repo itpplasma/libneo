@@ -38,17 +38,17 @@
     "fortio": {
       "flake": false,
       "locked": {
-        "lastModified": 1798142295,
-        "narHash": "sha256-lhhdmDcvhFitsSmO7vf4yFiEQ76LZfolxUi+08K/gL0=",
+        "lastModified": 1798149789,
+        "narHash": "sha256-YXQUURL4QhQNxg9PwI4q2lHIi4CG6wrRpoxmzm2e7NI=",
         "owner": "lazy-fortran",
         "repo": "fortio",
-        "rev": "28efd085c608fbf57e12312f3873617b33a60e42",
+        "rev": "970a34fdf47e0f4248ee90117c8d0f2714e6df71",
         "type": "github"
       },
       "original": {
         "owner": "lazy-fortran",
         "repo": "fortio",
-        "rev": "28efd085c608fbf57e12312f3873617b33a60e42",
+        "rev": "970a34fdf47e0f4248ee90117c8d0f2714e6df71",
         "type": "github"
       }
     },
