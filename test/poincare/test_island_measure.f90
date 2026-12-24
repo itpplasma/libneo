@@ -124,13 +124,21 @@ program test_island_measure
     dist = norm2(op%x - ax%x)
     dir = (op%x - ax%x)/dist
     call island_width(field, [dist - 0.08_dp, dist + 0.08_dp], dist, ax%x, dir, &
-                      0.0_dp, 256.0_dp, 2.0_dp, 2, wopt, wd, scans=16)
+                      0.0_dp, 256.0_dp, 2.0_dp, wopt, wd, scans=16)
     call check('width converges', wd%status == 0)
     call check('width against the exact separatrix', &
                abs(wd%metres - exact) < 1.0e-3_dp*exact)
     call check('edges against the exact separatrix', &
                abs(wd%edge(1) - sqrt(rho1)) + abs(wd%edge(2) - sqrt(rho2)) &
                < 2.0e-3_dp*exact)
+
+    ! From iota = 1 a line gains a full turn on the island per return, which its points
+    ! on the section do not show.
+    call island_width(field, [dist - 0.08_dp, a*sqrt((1 - iota0)/iota2)], dist, ax%x, &
+                      dir, 0.0_dp, 256.0_dp, 2.0_dp, wopt, wd, scans=16)
+    call check('width converges from iota = 1', wd%status == 0)
+    call check('width from iota = 1 against the exact separatrix', &
+               abs(wd%metres - exact) < 1.0e-3_dp*exact)
 
     ! A Poincare line keeps K: the tracer follows the exact invariant.
     call poincare_section(field, reshape([r0 + 0.3_dp, 0.0_dp], [2, 1]), 0.0_dp, &
@@ -157,7 +165,7 @@ program test_island_measure
     field%axis_wobble = 0.25_dp
     call island_width(field, [sqrt(rho_o) - 0.08_dp, sqrt(rho_o) + 0.08_dp], &
                       sqrt(rho_o), [r0 + field%axis_wobble, 0.0_dp], &
-                      [0.0_dp, 1.0_dp], 0.0_dp, 256.0_dp, 2.0_dp, 2, wopt, wd, &
+                      [0.0_dp, 1.0_dp], 0.0_dp, 256.0_dp, 2.0_dp, wopt, wd, &
                       scans=16)
     call check('helical-axis width converges', wd%status == 0)
     call check('helical-axis width against exact separatrix', &
@@ -168,7 +176,7 @@ program test_island_measure
     field%angular_warp = -0.5_dp
     call island_width(field, [sqrt(rho_o) - 0.08_dp, sqrt(rho_o) + 0.08_dp], &
                       sqrt(rho_o), [r0, 0.0_dp], [0.0_dp, 1.0_dp], &
-                      0.0_dp, 256.0_dp, 2.0_dp, 2, wopt, wd, scans=16)
+                      0.0_dp, 256.0_dp, 2.0_dp, wopt, wd, scans=16)
     call check('deformed-angle width converges', wd%status == 0)
     call check('deformed-angle width against exact separatrix', &
                abs(wd%metres - exact) < 1.0e-3_dp*exact)

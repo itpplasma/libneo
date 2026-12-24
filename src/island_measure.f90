@@ -8,10 +8,11 @@ module neo_island_measure
     !! theta = atan2(Z - Z_ax, R - R_ax).
     !!
     !! The width is the distance between the two edges of libration along the chord
-    !! from the axis through the O point. A line circulates once its poloidal angle
-    !! about the axis has passed a full turn, taken only where the line returns to
-    !! the section, because between sections an angle about a fixed point has no
-    !! meaning for a helical axis. An island may span more than 2 pi/m in theta.
+    !! from the axis through the O point. A line circulates once its poloidal angle has
+    !! passed a full turn relative to the island. The angle is that about the field
+    !! line of the axis, followed between returns to the section, so that a helical
+    !! axis and lines that turn by half a turn or more per return are no exception.
+    !! An island may span more than 2 pi/m in theta.
     !! The width is an estimate for a finite time. The report has its change with
     !! the tolerance and the duration.
     use, intrinsic :: iso_fortran_env, only: dp => real64
@@ -25,9 +26,10 @@ module neo_island_measure
     private
     public :: line_field_t, trace_options_t, island_point_t, island_width_t
     public :: field_line_trace, map_stability, periodic_point, symmetry_point
-    public :: libration_span, libration_edge, island_width, poincare_section
+    public :: libration_edge, island_width, poincare_section
 
     real(dp), parameter :: pi = acos(-1.0_dp)
+    integer, parameter :: samples = 16 ! of the angle about the axis per turn
 
     type, abstract :: line_field_t
     contains
@@ -75,6 +77,14 @@ module neo_island_measure
         integer :: status = 1
     end type island_width_t
 
+    ! Field line of the axis, sampled over the whole trace, and the poloidal turns of
+    ! the island about it per return to the section.
+    type :: reference_t
+        real(dp), allocatable :: axis(:, :)
+        real(dp) :: phi0 = 0, turns = 0
+        integer :: per_map = 1, winding = 0
+    end type reference_t
+
     ! Callback state passed to fortnum as ctx. Module procedures with a context
     ! instead of internal procedures: Flang passes those through stack
     ! trampolines, which macOS on arm64 cannot execute.
@@ -108,8 +118,8 @@ contains
         real(dp) :: k1(2), k2(2), k3(2), k4(2), k5(2), k6(2), tmp(2)
         real(dp) :: next(2), err(2), h, phi
         integer :: j, count, nfev
-        ! gfortran takes everything behind a class(*), intent(in) context as unchanged by
-        ! the call. volatile keeps it from using the old value of a flag set there.
+        ! gfortran takes everything behind a class(*), intent(in) context as unchanged
+        ! by the call. volatile keeps it from using the old value of a flag set there.
         integer, target, volatile :: fault
         type(line_context_t) :: context
 
@@ -167,45 +177,73 @@ contains
         end select
     end subroutine line_context_rhs
 
-    subroutine libration_span(field, start, phi0, turns, map_turns, centre, m, &
-                              opt, span, status)
-        !! Range of the helical phase m (theta_k - theta_0) over the returns k
-        !! to the section within `turns` toroidal turns, maps of `map_turns`
-        !! turns each, theta about centre. Stops once theta spans a full turn.
+    subroutine reference_build(field, origin, inside, phi0, turns, map_turns, opt, &
+                               ref, status)
+        !! inside: a point of the island on the section of phi0.
         class(line_field_t), intent(in) :: field
-        real(dp), intent(in) :: start(2), phi0, turns, map_turns, centre(2)
-        integer, intent(in) :: m
+        real(dp), intent(in) :: origin(2), inside(2), phi0, turns, map_turns
         type(trace_options_t), intent(in) :: opt
-        real(dp), intent(out) :: span
+        type(reference_t), intent(out) :: ref
         integer, intent(out) :: status
-        real(dp) :: x(2), next(2), theta, old, angle, lo, hi
+        real(dp) :: angle, span
         integer :: k, maps
 
+        status = 1
+        if (map_turns <= 0 .or. turns <= 0) return
+        maps = max(1, nint(turns/map_turns))
+        ref%per_map = ceiling(samples*map_turns)
+        ref%turns = map_turns/ref%per_map
+        ref%phi0 = phi0
+        allocate (ref%axis(2, 0:maps*ref%per_map))
+        ref%axis(:, 0) = origin
+        do k = 1, ubound(ref%axis, 2)
+            call field_line_trace(field, ref%axis(:, k - 1), &
+                                  phi0 + 2*pi*(k - 1)*ref%turns, ref%turns, opt, &
+                                  ref%axis(:, k), status)
+            if (status /= 0) return
+        end do
+        call poloidal_turns(field, inside, ref, opt, .false., angle, span, status)
+        ref%winding = nint(angle/(2*pi*maps))
+    end subroutine reference_build
+
+    subroutine poloidal_turns(field, start, ref, opt, stop_early, angle, span, status)
+        !! angle: poloidal angle passed about the axis. span: its range over the returns
+        !! to the section after the turns of the island are taken off. stop_early ends
+        !! the trace once span exceeds a full turn.
+        class(line_field_t), intent(in) :: field
+        real(dp), intent(in) :: start(2)
+        type(reference_t), intent(in) :: ref
+        type(trace_options_t), intent(in) :: opt
+        logical, intent(in) :: stop_early
+        real(dp), intent(out) :: angle, span
+        integer, intent(out) :: status
+        real(dp) :: x(2), next(2), d(2), old(2), lo, hi, slip
+        integer :: k
+
+        angle = 0
         span = 0
         status = 1
-        if (map_turns <= 0 .or. m == 0 .or. &
-            norm2(start - centre) <= tiny(1.0_dp)) return
-        maps = max(1, nint(turns/map_turns))
         x = start
-        old = atan2(x(2) - centre(2), x(1) - centre(1))
-        angle = 0
+        old = x - ref%axis(:, 0)
+        if (norm2(old) <= tiny(1.0_dp)) return
         lo = 0
         hi = 0
-        status = 0
-        do k = 1, maps
-            call field_line_trace(field, x, phi0 + 2*pi*(k - 1)*map_turns, &
-                                  map_turns, opt, next, status)
+        do k = 1, ubound(ref%axis, 2)
+            call field_line_trace(field, x, ref%phi0 + 2*pi*(k - 1)*ref%turns, &
+                                  ref%turns, opt, next, status)
             if (status /= 0) return
             x = next
-            theta = atan2(x(2) - centre(2), x(1) - centre(1))
-            angle = angle + atan2(sin(theta - old), cos(theta - old))
-            old = theta
-            lo = min(lo, m*angle)
-            hi = max(hi, m*angle)
-            if (hi - lo > 2*pi*abs(m)) exit
+            d = x - ref%axis(:, k)
+            angle = angle + atan2(old(1)*d(2) - old(2)*d(1), dot_product(old, d))
+            old = d
+            if (mod(k, ref%per_map) /= 0) cycle
+            slip = angle - 2*pi*ref%winding*(k/ref%per_map)
+            lo = min(lo, slip)
+            hi = max(hi, slip)
+            span = hi - lo
+            if (stop_early .and. span > 2*pi) return
         end do
-        span = hi - lo
-    end subroutine libration_span
+    end subroutine poloidal_turns
 
     subroutine map_stability(field, root, phi0, turns, opt, jac, closure, status)
         !! Central-difference Jacobian of the return map and its closure
@@ -392,18 +430,19 @@ contains
     end subroutine map_residual
 
     subroutine libration_edge(field, outside, inside, origin, direction, phi0, &
-                              turns, map_turns, m, opt, edge, status, scans)
+                              turns, map_turns, opt, edge, status, scans)
         !! Bisect between a circulating point at distance `outside` and a
         !! librating one at `inside` along origin + s direction (unit vector).
+        !! origin lies on the axis, a line returns to its lobe after map_turns.
         class(line_field_t), intent(in) :: field
         real(dp), intent(in) :: outside, inside, origin(2), direction(2)
         real(dp), intent(in) :: phi0, turns, map_turns
-        integer, intent(in) :: m
         type(trace_options_t), intent(in) :: opt
         real(dp), intent(out) :: edge
         integer, intent(out) :: status
         integer, intent(in), optional :: scans
-        real(dp) :: a, b, span
+        type(reference_t) :: ref
+        real(dp) :: a, b
         integer :: j, count
 
         a = outside
@@ -413,39 +452,43 @@ contains
         edge = a
         status = 1
         if (abs(norm2(direction) - 1) > 1.0e-12_dp .or. count < 1) return
-        call libration_span(field, origin + a*direction, phi0, turns, map_turns, &
-                            origin, m, opt, span, status)
+        call reference_build(field, origin, origin + b*direction, phi0, turns, &
+                             map_turns, opt, ref, status)
         if (status /= 0) return
-        status = 3
-        if (span <= 2*pi*abs(m)) return
-        call libration_span(field, origin + b*direction, phi0, turns, map_turns, &
-                            origin, m, opt, span, status)
+        if (.not. circulates(a)) then
+            if (status == 0) status = 3
+            return
+        end if
+        if (circulates(b)) status = 3
         if (status /= 0) return
-        status = 3
-        if (span > 2*pi*abs(m)) return
         do j = 1, count
             edge = (a + b)/2
-            call libration_span(field, origin + edge*direction, phi0, turns, &
-                                map_turns, origin, m, opt, span, status)
-            if (status /= 0) return
-            if (span > 2*pi*abs(m)) then
+            if (circulates(edge)) then
                 a = edge
             else
                 b = edge
             end if
+            if (status /= 0) return
         end do
         edge = (a + b)/2
+    contains
+        logical function circulates(s)
+            real(dp), intent(in) :: s
+            real(dp) :: angle, span
+            call poloidal_turns(field, origin + s*direction, ref, opt, .true., angle, &
+                                span, status)
+            circulates = span > 2*pi
+        end function circulates
     end subroutine libration_edge
 
     subroutine island_width(field, outside, inside, origin, direction, phi0, &
-                            turns, map_turns, m, opt, report, scans)
+                            turns, map_turns, opt, report, scans)
         !! Both edges at three levels: opt, tightened tolerances, and
         !! tightened tolerances with twice the duration. The width is that of
         !! the tightened level; the others give trace and duration errors.
         class(line_field_t), intent(in) :: field
         real(dp), intent(in) :: outside(2), inside, origin(2), direction(2)
         real(dp), intent(in) :: phi0, turns, map_turns
-        integer, intent(in) :: m
         type(trace_options_t), intent(in) :: opt
         type(island_width_t), intent(out) :: report
         integer, intent(in), optional :: scans
@@ -471,9 +514,8 @@ contains
             lev = 3 - (i - 1)/2
             j = 1 + mod(i - 1, 2)
             call libration_edge(field, outside(j), inside, origin, direction, phi0, &
-                                turns*merge(2, 1, lev == 3), map_turns, m, &
-                                tights(lev), edges(j, lev), statuses(j, lev), &
-                                scans=count)
+                                turns*merge(2, 1, lev == 3), map_turns, tights(lev), &
+                                edges(j, lev), statuses(j, lev), scans=count)
         end do
         !$omp end parallel do
         do lev = 1, 3
