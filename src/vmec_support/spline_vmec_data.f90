@@ -1073,23 +1073,25 @@ contains
                               dl_ds, dl_dt, dl_dp
       real(dp), intent(out) :: g(3, 3), sqg
 
-      real(dp), dimension(3, 3) :: cmat, gV
-      real(dp) :: cjac, sqgV
+      real(dp) :: gV(3, 3), cjac, cs, cp, sqgV
 
       call metric_tensor_vmec(R, dR_ds, dR_dt, dR_dp, dZ_ds, dZ_dt, dZ_dp, gV, sqgV)
 
       cjac = 1.d0/(1.d0 + dl_dt)
       sqg = sqgV*cjac
 
-      cmat(1, 2:3) = 0.d0
-      cmat(3, 1:2) = 0.d0
-      cmat(1, 1) = 1.d0
-      cmat(3, 3) = 1.d0
-      cmat(2, 1) = -dl_ds*cjac
-      cmat(2, 2) = cjac
-      cmat(2, 3) = -dl_dp*cjac
-
-      g = matmul(transpose(cmat), matmul(gV, cmat))
+      ! g = C^T gV C with the columns (1, cs, 0), (0, cjac, 0), (0, cp, 1) of C.
+      cs = -dl_ds*cjac
+      cp = -dl_dp*cjac
+      g(1, 1) = gV(1, 1) + cs*(2.d0*gV(1, 2) + cs*gV(2, 2))
+      g(1, 2) = cjac*(gV(1, 2) + cs*gV(2, 2))
+      g(1, 3) = gV(1, 3) + cp*gV(1, 2) + cs*(gV(2, 3) + cp*gV(2, 2))
+      g(2, 2) = cjac**2*gV(2, 2)
+      g(2, 3) = cjac*(gV(2, 3) + cp*gV(2, 2))
+      g(3, 3) = gV(3, 3) + cp*(2.d0*gV(2, 3) + cp*gV(2, 2))
+      g(2, 1) = g(1, 2)
+      g(3, 1) = g(1, 3)
+      g(3, 2) = g(2, 3)
    end subroutine metric_tensor_symflux
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
