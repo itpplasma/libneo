@@ -62,7 +62,7 @@ module odeint_mod
     real(dp), parameter :: e6 = b6 - 0.25_dp
 
     ! Direct threadprivate work arrays for optimal performance
-    real(dp), allocatable :: k_stages(:, :)  ! (6, n) - column-major optimization
+    real(dp), allocatable :: k_stages(:, :)  ! (n, 6), contiguous stages
     real(dp), allocatable :: y_work(:)      ! Working solution vector
     real(dp), allocatable :: y_temp(:)      ! Temporary for RK stages
     real(dp), allocatable :: y_error(:)     ! Error estimate
@@ -90,8 +90,7 @@ contains
 
         ! Check if already allocated with correct size
         if (allocated(k_stages)) then
-            if (size(k_stages, 2) /= n) then
-                ! k_stages is (6, n); the column count must match n, not the fixed stage count.
+            if (size(k_stages, 1) /= n) then
                 call deallocate_state()
             else
                 return
@@ -99,7 +98,7 @@ contains
         end if
 
         ! Allocate contiguous memory for optimal cache performance
-        allocate (k_stages(6, n))  ! All RK stages in one block
+        allocate (k_stages(n, 6))  ! All RK stages in one block
         allocate (y_work(n))
         allocate (y_temp(n))
         allocate (y_error(n))
@@ -299,9 +298,9 @@ contains
                 y_start = y_work
             end if
 
-            call derivative(x, y_work, k_stages(1, :))
+            call derivative(x, y_work, k_stages(:, 1))
             if (events_active) then
-                f_start = k_stages(1, :)
+                f_start = k_stages(:, 1)
             end if
             call compute_error_scale_fused(h, n)
             call check_endpoint_adjustment(x, h, x_start, x_end)
@@ -400,9 +399,9 @@ contains
                 y_start = y_work
             end if
 
-            call derivative(x, y_work, k_stages(1, :), context)
+            call derivative(x, y_work, k_stages(:, 1), context)
             if (events_active) then
-                f_start = k_stages(1, :)
+                f_start = k_stages(:, 1)
             end if
             call compute_error_scale_fused(h, n)
             call check_endpoint_adjustment(x, h, x_start, x_end)
@@ -455,7 +454,7 @@ contains
 !$omp simd private(abs_y, abs_hk1)
         do i = 1, n
             abs_y = abs(y_work(i))
-            abs_hk1 = abs(h*k_stages(1, i))
+            abs_hk1 = abs(h*k_stages(i, 1))
             y_scale(i) = abs_y + abs_hk1 + y_floor(i)
         end do
     end subroutine compute_error_scale_fused
@@ -858,47 +857,47 @@ contains
         ! Stage 2: k2 = f(x + c2*h, y + h*a21*k1)
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a21*k_stages(1, i)
+            y_temp(i) = y_work(i) + h_a21*k_stages(i, 1)
         end do
-        call derivative(x + c2*h, y_temp, k_stages(2, :))
+        call derivative(x + c2*h, y_temp, k_stages(:, 2))
 
         ! Stage 3: k3 = f(x + c3*h, y + h*(a31*k1 + a32*k2))
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a31*k_stages(1, i) + &
-                        h_a32*k_stages(2, i)
+            y_temp(i) = y_work(i) + h_a31*k_stages(i, 1) + &
+                        h_a32*k_stages(i, 2)
         end do
-        call derivative(x + c3*h, y_temp, k_stages(3, :))
+        call derivative(x + c3*h, y_temp, k_stages(:, 3))
 
         ! Stage 4: k4 = f(x + c4*h, y + h*(a41*k1 + a42*k2 + a43*k3))
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a41*k_stages(1, i) + &
-                        h_a42*k_stages(2, i) + &
-                        h_a43*k_stages(3, i)
+            y_temp(i) = y_work(i) + h_a41*k_stages(i, 1) + &
+                        h_a42*k_stages(i, 2) + &
+                        h_a43*k_stages(i, 3)
         end do
-        call derivative(x + c4*h, y_temp, k_stages(4, :))
+        call derivative(x + c4*h, y_temp, k_stages(:, 4))
 
         ! Stage 5: k5 = f(x + c5*h, y + h*(a51*k1 + a52*k2 + a53*k3 + a54*k4))
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a51*k_stages(1, i) + &
-                        h_a52*k_stages(2, i) + &
-                        h_a53*k_stages(3, i) + &
-                        h_a54*k_stages(4, i)
+            y_temp(i) = y_work(i) + h_a51*k_stages(i, 1) + &
+                        h_a52*k_stages(i, 2) + &
+                        h_a53*k_stages(i, 3) + &
+                        h_a54*k_stages(i, 4)
         end do
-        call derivative(x + c5*h, y_temp, k_stages(5, :))
+        call derivative(x + c5*h, y_temp, k_stages(:, 5))
 
         ! Stage 6: k6 = f(x + c6*h, y + h*(a61*k1 + a62*k2 + a63*k3 + a64*k4 + a65*k5))
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a61*k_stages(1, i) + &
-                        h_a62*k_stages(2, i) + &
-                        h_a63*k_stages(3, i) + &
-                        h_a64*k_stages(4, i) + &
-                        h_a65*k_stages(5, i)
+            y_temp(i) = y_work(i) + h_a61*k_stages(i, 1) + &
+                        h_a62*k_stages(i, 2) + &
+                        h_a63*k_stages(i, 3) + &
+                        h_a64*k_stages(i, 4) + &
+                        h_a65*k_stages(i, 5)
         end do
-        call derivative(x + c6*h, y_temp, k_stages(6, :))
+        call derivative(x + c6*h, y_temp, k_stages(:, 6))
     end subroutine compute_all_stages_fused
 
     !> Context version of fused stage computation
@@ -921,47 +920,47 @@ contains
         ! Stage 2
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a21*k_stages(1, i)
+            y_temp(i) = y_work(i) + h_a21*k_stages(i, 1)
         end do
-        call derivative(x + c2*h, y_temp, k_stages(2, :), context)
+        call derivative(x + c2*h, y_temp, k_stages(:, 2), context)
 
         ! Stage 3
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a31*k_stages(1, i) + &
-                        h_a32*k_stages(2, i)
+            y_temp(i) = y_work(i) + h_a31*k_stages(i, 1) + &
+                        h_a32*k_stages(i, 2)
         end do
-        call derivative(x + c3*h, y_temp, k_stages(3, :), context)
+        call derivative(x + c3*h, y_temp, k_stages(:, 3), context)
 
         ! Stage 4
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a41*k_stages(1, i) + &
-                        h_a42*k_stages(2, i) + &
-                        h_a43*k_stages(3, i)
+            y_temp(i) = y_work(i) + h_a41*k_stages(i, 1) + &
+                        h_a42*k_stages(i, 2) + &
+                        h_a43*k_stages(i, 3)
         end do
-        call derivative(x + c4*h, y_temp, k_stages(4, :), context)
+        call derivative(x + c4*h, y_temp, k_stages(:, 4), context)
 
         ! Stage 5
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a51*k_stages(1, i) + &
-                        h_a52*k_stages(2, i) + &
-                        h_a53*k_stages(3, i) + &
-                        h_a54*k_stages(4, i)
+            y_temp(i) = y_work(i) + h_a51*k_stages(i, 1) + &
+                        h_a52*k_stages(i, 2) + &
+                        h_a53*k_stages(i, 3) + &
+                        h_a54*k_stages(i, 4)
         end do
-        call derivative(x + c5*h, y_temp, k_stages(5, :), context)
+        call derivative(x + c5*h, y_temp, k_stages(:, 5), context)
 
         ! Stage 6
 !$omp simd
         do i = 1, n
-            y_temp(i) = y_work(i) + h_a61*k_stages(1, i) + &
-                        h_a62*k_stages(2, i) + &
-                        h_a63*k_stages(3, i) + &
-                        h_a64*k_stages(4, i) + &
-                        h_a65*k_stages(5, i)
+            y_temp(i) = y_work(i) + h_a61*k_stages(i, 1) + &
+                        h_a62*k_stages(i, 2) + &
+                        h_a63*k_stages(i, 3) + &
+                        h_a64*k_stages(i, 4) + &
+                        h_a65*k_stages(i, 5)
         end do
-        call derivative(x + c6*h, y_temp, k_stages(6, :), context)
+        call derivative(x + c6*h, y_temp, k_stages(:, 6), context)
     end subroutine compute_all_stages_fused_context
 
     !> Compute final solution and error (fully fused and vectorized)
@@ -980,11 +979,11 @@ contains
 !$omp simd private(k1_i, k3_i, k4_i, k5_i, k6_i)
         do i = 1, n
             ! Load k-values once (register promotion)
-            k1_i = k_stages(1, i)
-            k3_i = k_stages(3, i)
-            k4_i = k_stages(4, i)
-            k5_i = k_stages(5, i)
-            k6_i = k_stages(6, i)
+            k1_i = k_stages(i, 1)
+            k3_i = k_stages(i, 3)
+            k4_i = k_stages(i, 4)
+            k5_i = k_stages(i, 5)
+            k6_i = k_stages(i, 6)
 
             ! Compute solution and error in single pass
             y_temp(i) = y_work(i) + h_b1*k1_i + h_b3*k3_i + &
