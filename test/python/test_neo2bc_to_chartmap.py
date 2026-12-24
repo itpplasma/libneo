@@ -232,7 +232,7 @@ def test_axis_cylindrical_angle_is_invariant_when_output_nper_changes(
         izeta = 4
         radius_m = 1.6 + 0.1 * np.cos(theta[itheta])
         axis_phase = 2.0e-2 * 2.0 * np.pi * np.sin(theta[itheta])
-        phi_cyl = zeta[izeta] + axis_phase
+        phi_cyl = zeta[izeta] - axis_phase  # .bc holds (phi_B - phi) nper/(2 pi)
         assert x[izeta, itheta, -1] == pytest.approx(
             100.0 * radius_m * np.cos(phi_cyl)
         )
