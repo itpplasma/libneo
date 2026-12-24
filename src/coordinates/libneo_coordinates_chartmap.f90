@@ -847,7 +847,8 @@ contains
     ! pseudo-Cartesian chart w = (X, Y, phi) = (rho cos theta, rho sin theta, phi),
     ! which is regular through the magnetic axis (the polar column dx/dtheta ~ rho
     ! makes det(Jc) -> 0 at rho = 0; the (X, Y) Jacobian stays finite). Solver
-    ! paths, all fortnum:
+    ! paths, the last three with fortnum:
+    !   - Newton steps from the guess for interior targets.
     !   - a 3-D multiroot_hybrid in w with the analytic Jacobian built from
     !     covariant_basis. The callback rejects any rho > 1 trial (large residual)
     !     so the line search cannot accept a clamped-edge point.
@@ -868,6 +869,13 @@ contains
         logical :: converged, have_root
 
         zeta_period = TWOPI/real(self%num_field_periods, dp)
+        call chartmap_invert_newton(self, x, u_guess, u, converged)
+        if (converged) then
+            geom_status = CHARTMAP_LOCATED
+            call wrap_angles
+            return
+        end if
+
         res_best = huge(1.0_dp)
         have_root = .false.
 
@@ -908,19 +916,63 @@ contains
         end if
 
         u(1) = min(max(u(1), 0.0_dp), 1.0_dp)
-        u(2) = modulo(u(2), TWOPI)
-        ! The rz chart is wedge-native (its forward map reduces zeta internally);
-        ! the co-rotating cart chart is only 2pi-periodic in zeta, so wrapping into
-        ! the wedge would move the returned point by a field-period rotation.
-        if (self%has_spl_rz) then
-            u(3) = modulo(u(3), zeta_period)
-        else
-            u(3) = modulo(u(3), TWOPI)
-        end if
+        call wrap_angles
 
         rscale = chartmap_radial_scale(self, u)
         geom_status = chartmap_classify_root(u(1), res_best, rscale)
+
+    contains
+
+        subroutine wrap_angles
+            u(2) = modulo(u(2), TWOPI)
+            ! The rz chart is wedge-native (its forward map reduces zeta internally);
+            ! the co-rotating cart chart is only 2pi-periodic in zeta, so wrapping into
+            ! the wedge would move the returned point by a field-period rotation.
+            if (self%has_spl_rz) then
+                u(3) = modulo(u(3), zeta_period)
+            else
+                u(3) = modulo(u(3), TWOPI)
+            end if
+        end subroutine wrap_angles
     end subroutine chartmap_invert_cart_warm
+
+    ! Newton iteration in w = (rho cos theta, rho sin theta, phi) for the usual
+    ! target, an interior point next to the guess. Each step evaluates the chart
+    ! once. A step below LAST_STEP leaves an error of its square, which is
+    ! round-off, so no further evaluation checks it. Any other target returns
+    ! located = .false. and goes to the safeguarded solvers.
+    subroutine chartmap_invert_newton(self, x, u_guess, u, located)
+        class(chartmap_coordinate_system_t), intent(in) :: self
+        real(dp), intent(in) :: x(3), u_guess(3)
+        real(dp), intent(out) :: u(3)
+        logical, intent(out) :: located
+
+        integer, parameter :: MAX_STEPS = 6
+        real(dp), parameter :: LAST_STEP = 1.0e-7_dp
+        real(dp), parameter :: RHO_MAX = 1.0_dp - chartmap_invert_edge_band
+        real(dp) :: w(3), dw(3), xc(3), e_cov(3, 3), jw(3, 3), residual(3), cth, sth
+        integer :: step
+        logical :: solved
+
+        located = .false.
+        w = [u_guess(1)*cos(u_guess(2)), u_guess(1)*sin(u_guess(2)), u_guess(3)]
+        if (self%has_spl_rz) w(3) = atan2(x(2), x(1))
+        do step = 1, MAX_STEPS
+            call chartmap_w_to_u(w, u)
+            if (.not. u(1) < RHO_MAX) return
+            call chartmap_eval_cart_der(self, u, xc, e_cov)
+            call chartmap_pseudocart_basis(u, e_cov, jw, cth, sth)
+            residual = x - xc
+            call chartmap_solve_3x3(jw, residual, dw, solved)
+            if (.not. solved) return
+            w = w + dw
+            if (maxval(abs(dw)) < LAST_STEP) then
+                call chartmap_w_to_u(w, u)
+                located = u(1) < RHO_MAX
+                return
+            end if
+        end do
+    end subroutine chartmap_invert_newton
 
     ! Retain the lower-residual root. A finite-residual candidate sets have_root so a
     ! non-converged clamped-edge root still survives for OUTSIDE classification.
@@ -1090,9 +1142,8 @@ contains
                 f(1) = edge_penalty*(rho - 1.0_dp)
                 return
             end if
-            call chartmap_eval_cart(ctx%self, u, xc)
+            call chartmap_eval_cart_der(ctx%self, u, xc, e_cov)
             f = xc - ctx%x_target
-            call chartmap_covariant_basis(ctx%self, u, e_cov)
             call chartmap_pseudocart_basis(u, e_cov, jw, cth, sth)
             jac = jw
         end select
