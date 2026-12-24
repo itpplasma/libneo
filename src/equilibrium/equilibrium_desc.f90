@@ -154,12 +154,13 @@ contains
 
     contains
 
-        logical function present_in(path)
+        function present_in(path) result(found)
             character(len=*), intent(in) :: path
+            logical :: found
 
-            call h%exists(path, present_in, status)
+            call h%exists(path, found, status)
             if (.not. status%ok()) then
-                present_in = .false.
+                found = .false.
                 call status%clear()
             end if
         end function present_in

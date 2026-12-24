@@ -115,11 +115,12 @@ contains
 
     contains
 
-        logical function holds(path)
+        function holds(path) result(found)
             character(len=*), intent(in) :: path
+            logical :: found
 
-            call h%exists(path, holds, status)
-            holds = holds .and. status%ok()
+            call h%exists(path, found, status)
+            found = found .and. status%ok()
             call status%clear()
         end function holds
     end function equilibrium_format
