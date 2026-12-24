@@ -1047,9 +1047,8 @@ contains
         use new_vmec_stuff_mod, only: vmec_B_scale, vmec_RZ_scale
         character(len=*), intent(in) :: filename
         type(boozer_hybrid_t) :: h
-        type(hybrid_surface_t) :: sv
-        real(dp), allocatable :: theta(:), phi(:), values(:, :, :), shifts(:, :, :)
-        real(dp) :: rho, covar_scale
+        real(dp), allocatable :: theta(:), phi(:)
+        real(dp) :: covar_scale
         integer :: i, nt, np, mb, nb
 
         call boozer_hybrid_init(h, filename, 1, 0)
@@ -1066,7 +1065,7 @@ contains
         call setup_hybrid_aphi(h)
         nt = n_theta_B - 1
         np = n_phi_B - 1
-        allocate (theta(nt), phi(np), values(5, nt, np), shifts(2, nt, np))
+        allocate (theta(nt), phi(np))
         do i = 1, nt
             theta(i) = real(i - 1, dp)*h_theta_B
         end do
@@ -1085,7 +1084,31 @@ contains
         if (use_del_tp_B) call ensure_grid_4d(delt_delp_B_grid, ns_B, &
                                               n_theta_B, n_phi_B, 2)
         covar_scale = 1.0e6_dp*vmec_B_scale*vmec_RZ_scale
+        !$omp parallel do default(shared) schedule(dynamic)
         do i = 1, ns_B
+            call sample_surface(i)
+        end do
+        !$omp end parallel do
+        call close_grid(bmod_grid)
+        if (use_B_r) then
+            call close_grid(br_grid)
+            call close_grid(sqrt_g_ss_grid)
+        end if
+        do i = 1, 2
+            call close_grid(delt_delp_V_grid(:, :, :, i))
+            if (use_del_tp_B) call close_grid(delt_delp_B_grid(:, :, :, i))
+        end do
+
+    contains
+
+        !> One flux surface of all grids. Every working array is local to the call.
+        subroutine sample_surface(i)
+            integer, intent(in) :: i
+            type(hybrid_surface_t) :: sv
+            real(dp), allocatable :: values(:, :, :), shifts(:, :, :)
+            real(dp) :: rho
+
+            allocate (values(5, nt, np), shifts(2, nt, np))
             rho = max(real(i - 1, dp)*hs_B, sqrt(BOOZER_S_MIN))
             call hybrid_surface(h, rho*rho, sv, with_spectrum=.false.)
             call hybrid_grid(h, sv, theta, phi, values, shifts, use_B_r)
@@ -1104,18 +1127,7 @@ contains
                 delt_delp_B_grid(i, 1:nt, 1:np, 1) = values(4, :, :)
                 delt_delp_B_grid(i, 1:nt, 1:np, 2) = values(5, :, :)
             end if
-        end do
-        call close_grid(bmod_grid)
-        if (use_B_r) then
-            call close_grid(br_grid)
-            call close_grid(sqrt_g_ss_grid)
-        end if
-        do i = 1, 2
-            call close_grid(delt_delp_V_grid(:, :, :, i))
-            if (use_del_tp_B) call close_grid(delt_delp_B_grid(:, :, :, i))
-        end do
-
-    contains
+        end subroutine sample_surface
 
         subroutine close_grid(v)
             real(dp), intent(inout) :: v(:, :, :)

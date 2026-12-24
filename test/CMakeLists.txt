@@ -109,6 +109,12 @@ target_link_libraries(test_coordinate_christoffel.x
   neo
 )
 
+if(ENABLE_OPENMP)
+  add_executable(test_openmp_libraries.x source/test_openmp_libraries.f90)
+  target_link_libraries(test_openmp_libraries.x neo)
+  add_test(NAME test_openmp_libraries COMMAND test_openmp_libraries.x)
+endif()
+
 add_executable(test_axis_healing_mode.x
   source/test_axis_healing_mode.f90
 )
