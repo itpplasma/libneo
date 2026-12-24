@@ -122,6 +122,13 @@ target_link_libraries(test_axis_healing_mode.x
   neo
 )
 
+add_executable(test_axis_healing_smooth.x
+  source/test_axis_healing_smooth.f90
+)
+target_link_libraries(test_axis_healing_smooth.x
+  neo
+)
+
 add_executable(test_geqdsk_derivative_cache.x source/test_geqdsk_derivative_cache.f90)
 target_link_libraries(test_geqdsk_derivative_cache.x ${MAIN_LIB} ${MAGFIE_LIB})
 
@@ -336,6 +343,8 @@ add_test(NAME test_coordinate_christoffel
   COMMAND test_coordinate_christoffel.x)
 add_test(NAME test_axis_healing_mode
   COMMAND test_axis_healing_mode.x)
+add_test(NAME test_axis_healing_smooth
+  COMMAND test_axis_healing_smooth.x)
 add_test(NAME test_boozer_coordinates_exports
   COMMAND test_boozer_coordinates_exports.x
 )
@@ -735,6 +744,15 @@ add_test(NAME test_boozer_converter_vs_simple
   COMMAND test_boozer_converter_vs_simple.x)
 set_tests_properties(test_boozer_converter_vs_simple PROPERTIES
   FAIL_REGULAR_EXPRESSION "STOP"
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  FIXTURES_REQUIRED vmec_wout)
+
+add_executable(test_boozer_hybrid_smooth_axis.x
+  source/test_boozer_hybrid_smooth_axis.f90)
+target_link_libraries(test_boozer_hybrid_smooth_axis.x neo)
+add_test(NAME test_boozer_hybrid_smooth_axis COMMAND test_boozer_hybrid_smooth_axis.x)
+set_tests_properties(test_boozer_hybrid_smooth_axis PROPERTIES
+  FAIL_REGULAR_EXPRESSION "FAIL"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   FIXTURES_REQUIRED vmec_wout)
 

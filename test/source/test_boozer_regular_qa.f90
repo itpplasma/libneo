@@ -11,6 +11,7 @@
 program test_boozer_regular_qa
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use boozer_coordinates_mod, only: use_B_r
+    use new_vmec_stuff_mod, only: axis_healing
     use boozer_sub, only: get_boozer_coordinates, splint_boozer_coord, &
                           BOOZER_HYBRID, BOOZER_LEGACY
     use boozer_hybrid, only: boozer_hybrid_t, hybrid_surface_t, &
@@ -31,6 +32,8 @@ program test_boozer_regular_qa
     integer :: n_fail, construction, ic
 
     n_fail = 0
+    ! The Cartesian source below is built from the harmonics as VMEC stores them.
+    axis_healing = 'legacy'
     use_B_r = .false.
     call set_boozer_regular_enabled(.true.)
     physical_coefficient = source_coefficient()

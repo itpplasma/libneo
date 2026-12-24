@@ -4,6 +4,9 @@ module spline_vmec_sub
 
    implicit none
 
+   !> rho**|m| is divided out up to this power in the smooth axis healing.
+   integer, parameter, private :: m_smooth_max = 50
+
 contains
 
    subroutine spline_vmec_data
@@ -253,6 +256,17 @@ contains
             call s_to_rho_power_law(m, ns, nrho, i_anchor, almns(i, :), almns_rho(i, :))
          end do
 
+      case ('smooth')
+         do i = 1, nstrm
+            m = nint(abs(axm(i)))
+            call s_to_rho_smooth(m, ns, nrho, rmnc(i, :), rmnc_rho(i, :), .true.)
+            call s_to_rho_smooth(m, ns, nrho, zmnc(i, :), zmnc_rho(i, :), .true.)
+            call s_to_rho_smooth(m, ns, nrho, almnc(i, :), almnc_rho(i, :), .false.)
+            call s_to_rho_smooth(m, ns, nrho, rmns(i, :), rmns_rho(i, :), .true.)
+            call s_to_rho_smooth(m, ns, nrho, zmns(i, :), zmns_rho(i, :), .true.)
+            call s_to_rho_smooth(m, ns, nrho, almns(i, :), almns_rho(i, :), .false.)
+         end do
+
       case ('legacy', 'legacy_adaptive')
          do i = 1, nstrm
             m = nint(abs(axm(i)))
@@ -275,28 +289,27 @@ contains
 
    subroutine resolve_axis_healing_mode(mode, boundary)
       !> Resolves the axis-healing selector. The preferred inputs are the strings
-      !> axis_healing ('legacy'|'legacy_adaptive'|'powerlaw'|'polyfit').
-      !> When axis_healing is empty the deprecated logical switches are mapped to
-      !> a mode and a deprecation warning is emitted. Unknown values stop the run.
-      use new_vmec_stuff_mod, only: axis_healing, old_axis_healing_boundary, &
+      !> axis_healing ('smooth'|'legacy'|'legacy_adaptive'|'powerlaw'|'polyfit').
+      !> When axis_healing is empty, a deprecated logical switch that differs from
+      !> its default selects its mode with a warning, otherwise the mode is 'smooth'.
+      !> Unknown values stop the run.
+      use new_vmec_stuff_mod, only: axis_healing, old_axis_healing, &
+                                    old_axis_healing_boundary, &
                                     axis_healing_power_law, axis_healing_polyfit
 
       character(len=*), intent(out) :: mode, boundary
       logical :: from_legacy
 
-      from_legacy = (len_trim(axis_healing) == 0)
-      if (from_legacy) then
-         if (axis_healing_polyfit) then
-            mode = 'polyfit'
-         else if (axis_healing_power_law) then
-            mode = 'powerlaw'
-         else if (old_axis_healing_boundary) then
-            mode = 'legacy'
-         else
-            mode = 'legacy_adaptive'
-         end if
-      else
+      from_legacy = .false.
+      if (len_trim(axis_healing) > 0) then
          mode = to_lower(adjustl(axis_healing))
+      else
+         mode = 'smooth'
+         if (.not. old_axis_healing) mode = 'legacy'
+         if (.not. old_axis_healing_boundary) mode = 'legacy_adaptive'
+         if (axis_healing_power_law) mode = 'powerlaw'
+         if (axis_healing_polyfit) mode = 'polyfit'
+         from_legacy = trim(mode) /= 'smooth'
       end if
 
       select case (trim(mode))
@@ -304,22 +317,17 @@ contains
          boundary = 'fixed'
       case ('legacy_adaptive')
          boundary = 'adaptive'
-      case ('powerlaw', 'polyfit')
+      case ('powerlaw', 'polyfit', 'smooth')
          boundary = ''
       case default
          print *, 'ERROR: unknown axis_healing = ''', trim(axis_healing), ''''
-         error stop 'unknown axis_healing mode (use legacy|legacy_adaptive|powerlaw|polyfit)'
+         error stop 'unknown axis_healing (use smooth|legacy|legacy_adaptive|powerlaw|polyfit)'
       end select
 
       if (from_legacy) then
-         print *, 'WARNING: axis_healing not set; mapped legacy switches to axis_healing=''', &
-            trim(mode), '''. The old_axis_healing*/axis_healing_power_law/axis_healing_polyfit'
-         print *, '         switches are deprecated; set axis_healing=''', trim(mode), ''' instead.'
-         print *, '         These switches will become errors in the next SIMPLE release.'
-      end if
-      if (trim(mode) /= 'polyfit') then
-         print *, 'NOTE: axis_healing=''', trim(mode), '''; ''polyfit'' is recommended and will'
-         print *, '      become the default. Please test it.'
+         print *, 'WARNING: the switches old_axis_healing, old_axis_healing_boundary,'
+         print *, '         axis_healing_power_law and axis_healing_polyfit are deprecated; set axis_healing=''', &
+            trim(mode), ''' instead.'
       end if
    end subroutine resolve_axis_healing_mode
 
@@ -1650,6 +1658,131 @@ contains
    end function axis_anchor_index
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+
+   subroutine smooth_axis_amplitude(m, s_first, hs, c, axis_value, g, n_fit)
+      !> g(s) = c/rho**|m| of one Fourier amplitude c on the uniform surfaces
+      !> s_first, s_first + hs, ... For a regular field g is smooth in s.
+      !> Near the axis g is a least-squares polynomial with weight rho**|m|, so the
+      !> misfit counts in c and not in g, where the division amplifies VMEC's errors.
+      !> It passes into the data with smooth_axis_blend. Surfaces beyond n_fit keep their data. The fit is linear in c.
+      !> On the axis c enters only for m = 0 with axis_value.
+      use new_vmec_stuff_mod, only: s_axis_heal
+
+      integer, intent(in) :: m
+      real(dp), intent(in) :: s_first, hs, c(:)
+      logical, intent(in) :: axis_value
+      real(dp), intent(out) :: g(:)
+      integer, intent(out) :: n_fit
+
+      integer, parameter :: max_degree = 6
+      real(dp), parameter :: s_coarse = 0.25_dp
+      integer :: is, k, degree
+      real(dp) :: s_outer, a, b, norm, norm_old, coef, x
+      real(dp), dimension(size(c)) :: s, u, w, fit, p, p_old, p_new
+
+      s = [(s_first + hs*real(is - 1, dp), is=1, size(c))]
+      ! A coarse grid gets up to 11 surfaces within s_coarse, at least 5, and a
+      ! polynomial with fewer coefficients than surfaces.
+      n_fit = max(1 + nint((8.0_dp*s_axis_heal - s_first)/hs), &
+                  min(11, 1 + int((s_coarse - s_first)/hs)), 5)
+      n_fit = min(size(c), n_fit)
+      degree = min(max_degree, (n_fit + 1)/2)
+      s_outer = s(n_fit)
+
+      u = s/s_outer
+      w = u**m
+      if (s_first > 0.0_dp) then
+         g = c/sqrt(s)**m
+      else
+         g(1) = 0.0_dp
+         if (m == 0) g(1) = c(1)
+         if (m > 0 .or. .not. axis_value) w(1) = 0.0_dp
+         g(2:) = c(2:)/sqrt(s(2:))**m
+      end if
+      w(n_fit + 1:) = 0.0_dp
+
+      ! Polynomials orthogonal on the weighted surfaces (Stieltjes recurrence).
+      fit = 0.0_dp
+      p_old = 0.0_dp
+      p = 1.0_dp
+      norm_old = 1.0_dp
+      do k = 0, degree
+         norm = sum(w*p**2)
+         coef = sum(w*p*g)/norm
+         fit = fit + coef*p
+         a = sum(w*u*p**2)/norm
+         b = merge(norm/norm_old, 0.0_dp, k > 0)
+         p_new = (u - a)*p - b*p_old
+         p_old = p
+         p = p_new
+         norm_old = norm
+      end do
+
+      do is = 1, n_fit
+         x = smooth_axis_blend(s(is), s_outer)
+         g(is) = (1.0_dp - x)*fit(is) + x*g(is)
+      end do
+   end subroutine smooth_axis_amplitude
+
+   pure real(dp) function smooth_axis_blend(s, s_outer) result(weight)
+      !> Weight of the data against the fit: 0 below s_outer/4, 1 above s_outer, with
+      !> four continuous derivatives.
+      real(dp), intent(in) :: s, s_outer
+      real(dp) :: x
+
+      x = min(1.0_dp, max(0.0_dp, (s - 0.25_dp*s_outer)/(0.75_dp*s_outer)))
+      weight = x**5*(126.0_dp + x*(-420.0_dp + x*(540.0_dp + x*(-315.0_dp + x*70.0_dp))))
+   end function smooth_axis_blend
+
+   subroutine smooth_axis_surfaces(m, s_first, hs, c, axis_value)
+      !> Replaces the amplitude c on the surfaces of the fit by its smooth values.
+      integer, intent(in) :: m
+      real(dp), intent(in) :: s_first, hs
+      real(dp), intent(inout) :: c(:)
+      logical, intent(in) :: axis_value
+
+      integer :: mc, is, n_fit
+      real(dp) :: g(size(c))
+
+      mc = min(m, m_smooth_max)
+      call smooth_axis_amplitude(mc, s_first, hs, c, axis_value, g, n_fit)
+      do is = 1, n_fit
+         c(is) = g(is)
+         if (mc > 0) c(is) = g(is)*sqrt(s_first + hs*real(is - 1, dp))**mc
+      end do
+   end subroutine smooth_axis_surfaces
+
+   subroutine s_to_rho_smooth(m, ns, nrho, arr_in, arr_out, axis_value)
+      !> Resamples one Fourier amplitude from the uniform s grid to the uniform
+      !> rho = sqrt(s) grid through the smooth g(s) of smooth_axis_amplitude.
+      use new_vmec_stuff_mod, only: ns_s
+
+      integer, intent(in) :: m, ns, nrho
+      real(dp), dimension(ns), intent(in) :: arr_in
+      real(dp), dimension(nrho), intent(out) :: arr_out
+      logical, intent(in) :: axis_value
+
+      integer :: is, k, mc, irho, n_fit
+      real(dp) :: hs, rho, s, ds
+      real(dp), allocatable :: splcoe(:, :)
+
+      hs = 1.0_dp/real(ns - 1, dp)
+      mc = min(m, m_smooth_max)
+      allocate (splcoe(0:ns_s, ns))
+      call smooth_axis_amplitude(mc, 0.0_dp, hs, arr_in, axis_value, splcoe(0, :), n_fit)
+      call spl_reg(ns_s, ns, hs, splcoe)
+      do irho = 1, nrho
+         rho = real(irho - 1, dp)/real(nrho - 1, dp)
+         s = rho**2
+         is = max(0, min(ns - 1, int(s/hs)))
+         ds = s - hs*real(is, dp)
+         arr_out(irho) = splcoe(ns_s, is + 1)
+         do k = ns_s - 1, 0, -1
+            arr_out(irho) = splcoe(k, is + 1) + ds*arr_out(irho)
+         end do
+         if (mc > 0) arr_out(irho) = arr_out(irho)*rho**mc
+      end do
+   end subroutine s_to_rho_smooth
 
    subroutine s_to_rho_power_law(m, ns, nrho, i_anchor, arr_in, arr_out)
       !> Resamples one Fourier amplitude from the uniform s grid to the

@@ -452,7 +452,7 @@ contains
 
         subroutine heal_apply(key, arr_in, arr_out)
             use spline_vmec_sub, only: s_to_rho_polyfit, s_to_rho_power_law, &
-                                       s_to_rho_healaxis
+                                       s_to_rho_healaxis, s_to_rho_smooth
             integer, intent(in) :: key(3)
             real(dp), intent(in) :: arr_in(:)
             real(dp), intent(out) :: arr_out(:)
@@ -468,6 +468,9 @@ contains
                                           axis_healing_polyfit_degree, arr_in, &
                                           arr_out)
                 end if
+            case ('smooth')
+                call s_to_rho_smooth(key(1), ns, ns, arr_in, arr_out, &
+                                     key(3) == FAMILY_RZ)
             case ('powerlaw')
                 call s_to_rho_power_law(key(1), ns, ns, axis_anchor_index(ns), &
                                         arr_in, arr_out)

@@ -26,7 +26,8 @@ module boozer_sub
                               boozer_regular_enabled
     use boozer_surface, only: boozer_angle_grid_t, boozer_surface_transform
     use boozer_hybrid, only: boozer_hybrid_t, hybrid_surface_t, &
-                             boozer_hybrid_init, hybrid_surface, hybrid_grid
+                             boozer_hybrid_init, hybrid_surface, hybrid_grid, &
+                             hybrid_smooth_axis
     use boozer_vmec_ad, only: BOOZER_HYBRID, BOOZER_LEGACY
     use boozer_hybrid_quality, only: sfl_quality_config_t, sfl_quality_t, &
                                      sfl_status_t, sfl_quality_check, sfl_raise, &
@@ -1045,8 +1046,10 @@ contains
                                           hs_B, h_theta_B, h_phi_B, &
                                           s_Bcovar_tp_B, use_B_r, use_del_tp_B
         use new_vmec_stuff_mod, only: vmec_B_scale, vmec_RZ_scale
+        use spline_vmec_sub, only: resolve_axis_healing_mode
         character(len=*), intent(in) :: filename
         type(boozer_hybrid_t) :: h
+        character(len=16) :: healing, boundary
         real(dp), allocatable :: theta(:), phi(:)
         real(dp) :: covar_scale
         integer :: i, nt, np, mb, nb
@@ -1062,6 +1065,8 @@ contains
         mb = 4*(h%mmax + 1)
         nb = 4*h%nmax
         call boozer_hybrid_init(h, filename, mb, nb)
+        call resolve_axis_healing_mode(healing, boundary)
+        if (healing == 'smooth') call hybrid_smooth_axis(h, filename)
         call setup_hybrid_aphi(h)
         nt = n_theta_B - 1
         np = n_phi_B - 1
