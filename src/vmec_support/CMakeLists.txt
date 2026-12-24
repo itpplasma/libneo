@@ -8,7 +8,7 @@ add_library(vmec_support STATIC
 
 target_link_libraries(vmec_support PUBLIC
     neo_util
-    nctools
+    equilibrium
     interpolate
 )
 

@@ -279,6 +279,7 @@ if(LIBNEO_BUILD_TESTING)
 endif()
 
 # Tier 1: depends on Tier 0
+add_subdirectory(src/equilibrium)
 add_subdirectory(src/vmec_support)
 
 if(LIBNEO_BUILD_JOREK)
