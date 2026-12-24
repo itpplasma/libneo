@@ -36,6 +36,9 @@ contains
         call nc_get(ncid, 'lasym__logical__', lasym)
         st%lasym = lasym == 1
         call nc_get(ncid, 'Rmajor_p', st%rmajor)
+        ! VMEC divides the signed volume by the area, and the volume is negative for
+        ! a boundary traversed in the other poloidal direction.
+        st%rmajor = abs(st%rmajor)
         allocate (axm(st%mnmax), axn(st%mnmax), st%xm(st%mnmax), st%xn(st%mnmax))
         call nc_get(ncid, 'xm', axm)
         call nc_get(ncid, 'xn', axn)
