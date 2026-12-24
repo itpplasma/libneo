@@ -3,6 +3,8 @@
 program test_equilibrium_boozer
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use boozer_sub, only: get_boozer_coordinates, splint_boozer_coord
+    use libneo_coordinates, only: detect_refcoords_file_type, refcoords_file_unknown, &
+                                  refcoords_file_chartmap, refcoords_file_vmec_wout
     use boozer_chartmap, only: export_boozer_chartmap, load_boozer_from_chartmap
 
     implicit none
@@ -21,10 +23,27 @@ program test_equilibrium_boozer
     call export_boozer_chartmap('desc_boozer_chartmap.nc')
     call load_boozer_from_chartmap('desc_boozer_chartmap.nc')
     call compare('chartmap')
+    call detect(trim(dir)//'/desc_boozer.h5', refcoords_file_vmec_wout)
+    call detect(trim(dir)//'/gvec_state.dat', refcoords_file_vmec_wout)
+    call detect('desc_boozer_chartmap.nc', refcoords_file_chartmap)
+    call detect(trim(dir)//'/gvec_state.txt', refcoords_file_unknown)
     if (failed) error stop 'test_equilibrium_boozer FAILED'
     print *, 'test_equilibrium_boozer: all checks passed'
 
 contains
+
+    !> Consumers choose their reader by this type.
+    subroutine detect(file, expected)
+        character(len=*), intent(in) :: file
+        integer, intent(in) :: expected
+        character(len=2048) :: message
+        integer :: found, ierr
+
+        call detect_refcoords_file_type(file, found, ierr, message)
+        if (found == expected) return
+        print *, 'FAIL: type of ', file, ': ', found, trim(message)
+        failed = .true.
+    end subroutine detect
 
     subroutine compare(label)
         character(len=*), intent(in) :: label

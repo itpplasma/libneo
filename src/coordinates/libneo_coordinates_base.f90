@@ -47,6 +47,8 @@ module libneo_coordinates_base
 
     integer, parameter :: refcoords_file_unknown = 0
     integer, parameter :: refcoords_file_chartmap = 1
+    ! Any equilibrium that the VMEC readers accept: a wout, DESC or GVEC file, or
+    ! the name of an equilibrium in memory (equilibrium_files).
     integer, parameter :: refcoords_file_vmec_wout = 2
 
     character(len=*), parameter :: chartmap_from_cyl_ierr_spec = &

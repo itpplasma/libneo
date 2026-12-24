@@ -2,6 +2,8 @@ module libneo_coordinates_file_detection
     use libneo_coordinates_base, only: refcoords_file_unknown, refcoords_file_chartmap, &
                                        refcoords_file_vmec_wout
     use libneo_coordinates_validator, only: validate_chartmap_file
+    use equilibrium_files, only: equilibrium_format, FORMAT_DESC, FORMAT_GVEC, &
+                                 FORMAT_MEMORY
     use netcdf, only: NF90_NOERR, NF90_NOWRITE, nf90_close, nf90_inq_dimid, &
                       nf90_inq_varid, nf90_open, nf90_strerror
     implicit none
@@ -28,6 +30,12 @@ contains
         ierr = 0
         message = ""
         file_type = refcoords_file_unknown
+
+        select case (equilibrium_format(filename))
+        case (FORMAT_DESC, FORMAT_GVEC, FORMAT_MEMORY)
+            file_type = refcoords_file_vmec_wout
+            return
+        end select
 
         status = nf90_open(trim(filename), NF90_NOWRITE, ncid)
         if (status /= NF90_NOERR) then
