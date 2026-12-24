@@ -304,6 +304,16 @@ module boozer_hybrid
         end function dft2
     end interface
 
+    interface
+        subroutine dgemm(transa, transb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc)
+            import :: dp
+            character, intent(in) :: transa, transb
+            integer, intent(in) :: m, n, k, lda, ldb, ldc
+            real(dp), intent(in) :: alpha, beta, a(lda, *), b(ldb, *)
+            real(dp), intent(inout) :: c(ldc, *)
+        end subroutine dgemm
+    end interface
+
 contains
 
     include 'generated/boozer_hybrid_field_leaves.inc'
@@ -895,6 +905,83 @@ contains
         end do
     end subroutine phase_tables
 
+    !> a = w en. en(:, -n) = conjg(en(:, n)), so one real product with the columns
+    !> cos(n x), n = 0..nb, and sin(n x), n = 1..nb, gives all n with half the
+    !> operations of the complex one, which dominated the transform.
+    subroutine phase_product(w, en, nb, a)
+        integer, intent(in) :: nb
+        complex(dp), intent(in) :: w(:, :), en(:, -nb:)
+        complex(dp), intent(out) :: a(:, -nb:)
+        real(dp), allocatable :: parts(:, :), waves(:, :), g(:, :)
+        integer :: n, r, p, last, block
+
+        r = size(w, 1)
+        block = product_block(r, nb)
+        allocate (parts(2*r, block), waves(block, 0:2*nb), g(2*r, 0:2*nb))
+        g = 0.0_dp
+        do p = 1, size(w, 2), block
+            last = min(block, size(w, 2) - p + 1)
+            parts(:r, :last) = real(w(:, p:p + last - 1), dp)
+            parts(r + 1:, :last) = aimag(w(:, p:p + last - 1))
+            call wave_table(en(p:p + last - 1, :), nb, waves)
+            call dgemm('N', 'N', 2*r, 2*nb + 1, last, 1.0_dp, parts, 2*r, waves, block, &
+                       1.0_dp, g, 2*r)
+        end do
+        a(:, 0) = cmplx(g(:r, 0), g(r + 1:, 0), dp)
+        do n = 1, nb
+            a(:, n) = cmplx(g(:r, n) - g(r + 1:, nb + n), g(r + 1:, n) + g(:r, nb + n), dp)
+            a(:, -n) = cmplx(g(:r, n) + g(r + 1:, nb + n), g(r + 1:, n) - g(:r, nb + n), dp)
+        end do
+    end subroutine phase_product
+
+    !> q = a en^T with the same real product.
+    subroutine phase_product_transposed(a, en, nb, q)
+        integer, intent(in) :: nb
+        complex(dp), intent(in) :: a(:, -nb:), en(:, -nb:)
+        complex(dp), intent(out) :: q(:, :)
+        real(dp), allocatable :: parts(:, :), waves(:, :), g(:, :)
+        complex(dp) :: z(size(a, 1))
+        integer :: n, r, p, last, block
+
+        r = size(a, 1)
+        block = product_block(r, nb)
+        allocate (parts(2*r, 0:2*nb), waves(block, 0:2*nb), g(2*r, block))
+        parts(:r, 0) = real(a(:, 0), dp)
+        parts(r + 1:, 0) = aimag(a(:, 0))
+        do n = 1, nb
+            z = a(:, n) + a(:, -n)
+            parts(:r, n) = real(z, dp)
+            parts(r + 1:, n) = aimag(z)
+            z = IU*(a(:, n) - a(:, -n))
+            parts(:r, nb + n) = real(z, dp)
+            parts(r + 1:, nb + n) = aimag(z)
+        end do
+        do p = 1, size(en, 1), block
+            last = min(block, size(en, 1) - p + 1)
+            call wave_table(en(p:p + last - 1, :), nb, waves)
+            call dgemm('N', 'T', 2*r, last, 2*nb + 1, 1.0_dp, parts, 2*r, waves, block, &
+                       0.0_dp, g, 2*r)
+            q(:, p:p + last - 1) = cmplx(g(:r, :last), g(r + 1:, :last), dp)
+        end do
+    end subroutine phase_product_transposed
+
+    !> Points per dgemm call. The transform runs in a parallel loop over surfaces,
+    !> and OpenBLAS starts threads of its own above 2**18 multiplications.
+    pure integer function product_block(r, nb)
+        integer, intent(in) :: r, nb
+
+        product_block = max(1, 2**18/(2*r*(2*nb + 1)))
+    end function product_block
+
+    subroutine wave_table(en, nb, waves)
+        integer, intent(in) :: nb
+        complex(dp), intent(in) :: en(:, -nb:)
+        real(dp), intent(inout) :: waves(:, 0:)
+
+        waves(:size(en, 1), 0:nb) = real(en(:, 0:nb), dp)
+        waves(:size(en, 1), nb + 1:) = aimag(en(:, 1:nb))
+    end subroutine wave_table
+
     !> Mode weight of the quadrature: 2/npt, 1/npt for (0, 0), 0 for n /= 0 of
     !> an axisymmetric file.
     pure real(dp) function mode_weight(h, k)
@@ -925,7 +1012,7 @@ contains
                 w((k - 1)*mb + m + 1, :) = sv%em(m, :)*u(:, k)
             end do
         end do
-        sm = matmul(w, sv%en)
+        call phase_product(w, sv%en, h%nboz, sm)
         do k = 1, nf
             call select_modes(h, sm((k - 1)*mb + 1:k*mb, :), spec(2*k - 1, :), spec(2*k, :))
         end do
@@ -967,8 +1054,8 @@ contains
             end do
             w2((k - 1)*mb + 1:k*mb, :) = sv%em*spread(u(:, k)*phb_d, 1, mb)
         end do
-        a1 = matmul(w1, sv%en)
-        a2 = matmul(w2, sv%en)
+        call phase_product(w1, sv%en, h%nboz, a1)
+        call phase_product(w2, sv%en, h%nboz, a2)
         do n = -h%nboz, h%nboz
             a1(:, n) = a1(:, n) - IU*real(n*h%nfp, dp)*a2(:, n)
         end do
@@ -1007,8 +1094,8 @@ contains
         do n = -h%nboz, h%nboz
             sbn(:, n) = -IU*real(n*h%nfp, dp)*sb(:, n)
         end do
-        q = matmul(sb, transpose(sv%en))
-        qn = matmul(sbn, transpose(sv%en))
+        call phase_product_transposed(sb, sv%en, h%nboz, q)
+        call phase_product_transposed(sbn, sv%en, h%nboz, qn)
         do m = 0, mb - 1
             rm(m) = real(m, dp)
         end do
