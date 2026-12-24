@@ -94,7 +94,7 @@ module boozer_hybrid_quality
         real(dp) :: value(NMETRIC) = 0.0_dp, s_worst(NMETRIC) = -1.0_dp
         logical :: overridden = .false.
         character(len=256) :: override_reason = ''
-        type(sfl_status_t) :: status = sfl_status_t()
+        type(sfl_status_t) :: status
     end type sfl_quality_t
 
     !> The last checked file and configuration with its record: a repeated
