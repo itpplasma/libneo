@@ -12,3 +12,7 @@ target_link_libraries(benchmark_poincare.x PRIVATE neo
 set_tests_properties(
     test_poincare
     PROPERTIES LABELS "poincare")
+
+add_executable(test_island_measure.x test_island_measure.f90)
+target_link_libraries(test_island_measure.x neo)
+add_test(NAME test_island_measure COMMAND test_island_measure.x)
