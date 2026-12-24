@@ -1227,15 +1227,6 @@ contains
             allocate (Bcovar_symfl(3, ns_B, n_theta_B, n_phi_B))
         end if
 
-        allocate (Bcovar_theta_V(n_theta_B, n_phi_B))
-        allocate (Bcovar_varphi_V(n_theta_B, n_phi_B))
-        allocate (bmod_Vg(n_theta_B, n_phi_B))
-        allocate (alam_2D(n_theta_B, n_phi_B))
-        if (use_B_r) allocate (sqrt_g_ss(n_theta_B, n_phi_B))
-        allocate (deltheta_BV_Vg(n_theta_B, n_phi_B))
-        allocate (delphi_BV_Vg(n_theta_B, n_phi_B))
-        allocate (perqua_2D(nqua, n_theta_B, n_phi_B))
-
 ! allocate data arrays for Boozer data:
         if (.not. allocated(s_Bcovar_tp_B)) &
             allocate (s_Bcovar_tp_B(2, ns_s_B + 1, ns_B))
@@ -1248,6 +1239,21 @@ contains
         if (use_del_tp_B) call ensure_grid_4d(delt_delp_B_grid, ns_B, n_theta_B, &
                                               n_phi_B, 2)
 
+        !$omp parallel default(shared) private(i_rho, i_theta, i_phi, s, theta, varphi, &
+        !$omp& A_theta, A_phi, dA_theta_ds, dA_phi_ds, aiota, sqg, alam, dl_ds, dl_dt, &
+        !$omp& dl_dp, Bctrvr_vartheta, Bctrvr_varphi, Bcovar_r, Bcovar_vartheta, &
+        !$omp& Bcovar_varphi, Bcovar_vartheta_B, Bcovar_varphi_B, Bcovar_theta_V, &
+        !$omp& Bcovar_varphi_V, bmod_Vg, alam_2D, sqrt_g_ss, deltheta_BV_Vg, &
+        !$omp& delphi_BV_Vg, perqua_2D)
+        allocate (Bcovar_theta_V(n_theta_B, n_phi_B))
+        allocate (Bcovar_varphi_V(n_theta_B, n_phi_B))
+        allocate (bmod_Vg(n_theta_B, n_phi_B))
+        allocate (alam_2D(n_theta_B, n_phi_B))
+        if (use_B_r) allocate (sqrt_g_ss(n_theta_B, n_phi_B))
+        allocate (deltheta_BV_Vg(n_theta_B, n_phi_B))
+        allocate (delphi_BV_Vg(n_theta_B, n_phi_B))
+        allocate (perqua_2D(nqua, n_theta_B, n_phi_B))
+        !$omp do schedule(dynamic)
         do i_rho = 1, ns_B
             rho_tor(i_rho) = max(real(i_rho - 1, dp)*hs_B, rho_min)
             s = rho_tor(i_rho)**2
@@ -1311,15 +1317,16 @@ contains
             end if
 
         end do
+        !$omp end do
+        if (use_B_r) deallocate (sqrt_g_ss)
+        deallocate (Bcovar_theta_V, Bcovar_varphi_V, bmod_Vg, alam_2D, &
+                    deltheta_BV_Vg, delphi_BV_Vg, perqua_2D)
+        !$omp end parallel
 
         if (use_B_r) then
             call compute_br_from_symflux(rho_tor, aiota_arr, Gfunc, Bcovar_symfl)
             deallocate (aiota_arr, Gfunc, Bcovar_symfl)
         end if
-
-        if (use_B_r) deallocate (sqrt_g_ss)
-        deallocate (Bcovar_theta_V, Bcovar_varphi_V, bmod_Vg, alam_2D, &
-                    deltheta_BV_Vg, delphi_BV_Vg, perqua_2D)
 
         print *, 'done'
 
