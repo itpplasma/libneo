@@ -1,5 +1,6 @@
 module libneo_util
     use libneo_kinds, only : dp
+    use neo_random, only: random_number, random_seed
 
     implicit none
 

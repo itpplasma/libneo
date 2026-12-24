@@ -5,6 +5,8 @@ subroutine getran(irand,ur)
   !  Input parameters: irand - 0 for continious, 1 for +1 -1,
   !  Output parameters: ur   - random number
 
+  use neo_random, only: random_number
+
   integer irand
   real(KIND(1.0)) ur
 

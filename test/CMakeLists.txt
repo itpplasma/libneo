@@ -172,6 +172,9 @@ target_link_libraries(test_system_utility.x
   ${COMMON_LIBS}
 )
 
+add_executable(test_neo_random.x source/test_neo_random.f90)
+target_link_libraries(test_neo_random.x ${COMMON_LIBS})
+
 add_executable(test_util.x source/test_util.f90)
 target_link_libraries(test_util.x ${COMMON_LIBS})
 
@@ -357,6 +360,7 @@ set_tests_properties(test_eqfile_empty_boundaries PROPERTIES
   PASS_REGULAR_EXPRESSION "empty-boundary reader returned correct fields")
 add_test(NAME test_simpson COMMAND test_simpson.x)
 add_test(NAME test_hdf5_tools COMMAND test_hdf5_tools.x)
+add_test(NAME test_neo_random COMMAND test_neo_random.x)
 add_test(NAME test_util COMMAND test_util.x)
 add_test(NAME test_cgls_dense COMMAND test_cgls_dense.x)
 add_test(NAME test_plag_coeff COMMAND test_plag_coeff.x)
