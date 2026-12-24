@@ -196,6 +196,9 @@ elseif(${CMAKE_Fortran_COMPILER_ID} STREQUAL "NVHPC")
     # Base flags for all builds
     add_compile_options(
         $<$<COMPILE_LANGUAGE:Fortran>:-Mpreprocess>
+        # nvfortran keeps local arrays in static memory otherwise, which threads
+        # that call libneo would share.
+        $<$<COMPILE_LANGUAGE:Fortran>:-Mrecursive>
         -fPIC -g)
 
     # Note: OpenACC is applied selectively to interpolate library only

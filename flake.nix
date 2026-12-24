@@ -5,7 +5,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     fortio = {
-      url = "github:lazy-fortran/fortio/057a568866a3406fc5473849bbf9e468aae29946";
+      url = "github:lazy-fortran/fortio/28efd085c608fbf57e12312f3873617b33a60e42";
       flake = false;
     };
     fortnum = {
