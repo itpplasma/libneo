@@ -11,6 +11,7 @@ program test_boozer_converter_vs_simple
     use boozer_coordinates_mod, only: use_B_r
     use vector_potentail_mod, only: torflux
     use boozer_sub, only: get_boozer_coordinates, splint_boozer_coord, BOOZER_LEGACY
+    use new_vmec_stuff_mod, only: axis_healing
     implicit none
 
     ! reltol pins the well-conditioned quantities (|B|, sqrt(g), the large
@@ -38,6 +39,8 @@ program test_boozer_converter_vs_simple
     integer :: case
     logical :: test_failed
 
+    ! The SIMPLE reference values were computed with this healing.
+    axis_healing = 'legacy'
     use_B_r = .true.
     call get_boozer_coordinates(wout_file, radial_spline_order=5, &
                                 angular_spline_order=5, grid_refinment=3, &

@@ -36,24 +36,29 @@
     double precision, dimension(:,:,:,:,:,:), allocatable :: sR,sZ,slam
 
     ! Near-axis healing of the VMEC harmonics. Preferred selector:
-    !   axis_healing = 'legacy'          - old default: discard min(|m|,4)
+    !   axis_healing = 'smooth'          - default: rho**|m| * poly(s) from a
+    !                                      least-squares fit with weight rho**|m|
+    !                                      below 8 s_axis_heal, blended into the
+    !                                      data above 2 s_axis_heal. The only mode
+    !                                      that also applies to the hybrid Boozer
+    !                                      transformation.
+    !                  'legacy'          - former default: discard min(|m|,4)
     !                                      surfaces and extrapolate.
     !                  'legacy_adaptive' - old adaptive boundary from
     !                                      determine_nheal_for_axis.
     !                  'powerlaw'        - rho**|m| continuation below
     !                                      s_axis_heal.
     !                  'polyfit'         - rho**|m| * least-squares poly(s)
-    !                                      below s_axis_heal. Recommended.
-    ! The empty string means "unset": deprecated logical switches below are
-    ! mapped to a mode with a warning (see resolve_axis_healing_mode).
+    !                                      below s_axis_heal.
+    ! The empty string selects 'smooth' unless a deprecated logical switch below
+    ! is set (see resolve_axis_healing_mode).
     character(len=16) :: axis_healing = ''
-    double precision :: s_axis_heal = 1.0d-2       ! anchor flux for powerlaw/polyfit
+    double precision :: s_axis_heal = 1.0d-2       ! flux of smooth/powerlaw/polyfit
     double precision :: rho_axis_heal = -1.0d0     ! deprecated; use s_axis_heal
     integer :: axis_healing_polyfit_degree = 3     ! polyfit polynomial degree in s
     logical :: rho_axis_heal_warning_printed = .False.
-    ! DEPRECATED boolean switches (use axis_healing). Kept for back-compat and
-    ! mapped to a mode with a deprecation warning; the next SIMPLE release will
-    ! remove them and default axis_healing to 'polyfit'.
+    ! DEPRECATED boolean switches (use axis_healing), mapped to a mode with a
+    ! warning.
     logical :: old_axis_healing = .True.
     logical :: old_axis_healing_boundary = .True.
     logical :: axis_healing_power_law = .False.

@@ -11,12 +11,19 @@ program test_axis_healing_mode
 
     character(len=16) :: mode, boundary
 
-    ! Defaults (everything unset) reproduce the legacy/fixed behavior.
     call reset()
     call resolve_axis_healing_mode(mode, boundary)
-    call expect(mode, 'legacy', boundary, 'fixed', 'defaults')
+    call expect(mode, 'smooth', boundary, '', 'defaults')
+
+    call reset(); axis_healing = 'legacy'
+    call resolve_axis_healing_mode(mode, boundary)
+    call expect(mode, 'legacy', boundary, 'fixed', 'explicit legacy')
 
     ! Deprecated booleans map to the right mode.
+    call reset(); old_axis_healing = .False.
+    call resolve_axis_healing_mode(mode, boundary)
+    call expect(mode, 'legacy', boundary, 'fixed', 'legacy bool linear extrapolation')
+
     call reset(); axis_healing_power_law = .True.
     call resolve_axis_healing_mode(mode, boundary)
     call expect(mode, 'powerlaw', boundary, '', 'legacy bool powerlaw')

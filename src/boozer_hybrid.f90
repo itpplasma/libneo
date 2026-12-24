@@ -42,6 +42,7 @@
 module boozer_hybrid
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use spl_three_to_five_sub, only: spl_reg
+    use vmec_axis_bmod, only: axis_bmod_t, axis_bmod_init, axis_bmod_blend
 
     implicit none
     private
@@ -51,6 +52,7 @@ module boozer_hybrid
     public :: hybrid_grid, hybrid_covariant_radial
     public :: hybrid_field_kernel, hybrid_radial_row
     public :: hybrid_axis_row, boozer_axis_continuation_weights
+    public :: hybrid_smooth_axis
     public :: hybrid_radial_second, hybrid_radial_second_t
     public :: hybrid_diag_t, hybrid_surface_diag
     public :: route_weight_kernel, route_radial_kernel, route_beta_kernel
@@ -102,6 +104,8 @@ module boozer_hybrid
         !> (np, -nmax:nmax), and the DFT matrices exp(-2 pi i k a/n).
         complex(dp), allocatable :: et(:, :), det(:, :), ep(:, :)
         complex(dp), allocatable :: ft(:, :), fp(:, :)
+        !> |B| next to the axis for hybrid_grid, set by hybrid_smooth_axis.
+        type(axis_bmod_t) :: axis_bmod
     end type boozer_hybrid_t
 
     !> Primal state of one surface, kept for the tangent and the adjoint.
@@ -559,6 +563,29 @@ contains
         end do
     end subroutine hybrid_radial_row
 
+    !> Next to the axis, replaces R, Z and lambda by the weighted fit of
+    !> axis_healing = 'smooth' and takes |B| of hybrid_grid from bmnc.
+    subroutine hybrid_smooth_axis(h, wout_file)
+        use spline_vmec_sub, only: smooth_axis_surfaces
+        type(boozer_hybrid_t), intent(inout) :: h
+        character(len=*), intent(in) :: wout_file
+        real(dp) :: hs
+        integer :: k, m
+
+        call axis_bmod_init(h%axis_bmod, wout_file)
+        hs = 1.0_dp/real(h%ns - 1, dp)
+        do k = 1, h%mnmax
+            m = abs(h%xm(k))
+            call smooth_axis_surfaces(m, 0.0_dp, hs, h%rmnc(k, :), .true.)
+            call smooth_axis_surfaces(m, 0.0_dp, hs, h%zmns(k, :), .true.)
+            call smooth_axis_surfaces(m, 0.5_dp*hs, hs, h%lmns(k, 1:), .true.)
+            if (.not. h%lasym) cycle
+            call smooth_axis_surfaces(m, 0.0_dp, hs, h%rmns(k, :), .true.)
+            call smooth_axis_surfaces(m, 0.0_dp, hs, h%zmnc(k, :), .true.)
+            call smooth_axis_surfaces(m, 0.5_dp*hs, hs, h%lmnc(k, 1:), .true.)
+        end do
+    end subroutine hybrid_smooth_axis
+
     !> Scalar Fourier primaries R, Z and lambda must scale as rho**|m|.
     !> Below the first positive source knot, continue in that regular basis with a
     !> quadratic in s matching the parity spline's value and first two
@@ -801,6 +828,7 @@ contains
         npt = h%nt*h%np
         allocate (u(npt, 5), spec(10, h%mnboz))
         u(:, 1) = sv%f(1, :)
+        call axis_bmod_blend(h%axis_bmod, sv%s, h%theta, h%phi, u(:, 1))
         u(:, 2) = sv%f(4, :)
         u(:, 3) = 0.0_dp
         if (with_radial) then

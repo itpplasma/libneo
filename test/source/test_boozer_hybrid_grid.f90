@@ -10,7 +10,7 @@ program test_boozer_hybrid_grid
                              boozer_hybrid_init, hybrid_surface
     use boozer_coordinates_mod, only: use_B_r, use_del_tp_B, ns_B, hs_B, &
                                      n_theta_B, n_phi_B, h_theta_B, h_phi_B
-    use new_vmec_stuff_mod, only: vmec_B_scale, vmec_RZ_scale
+    use new_vmec_stuff_mod, only: axis_healing, vmec_B_scale, vmec_RZ_scale
     implicit none
 
     real(dp), parameter :: PI = acos(-1.0_dp), TWOPI = 2.0_dp*PI
@@ -23,6 +23,8 @@ program test_boozer_hybrid_grid
     character(len=32) :: mode
 
     failures = 0
+    ! The reference is evaluated from the harmonics as VMEC stores them.
+    axis_healing = 'legacy'
     use_B_r = .true.
     use_del_tp_B = .true.
     vmec_B_scale = 1.0_dp
