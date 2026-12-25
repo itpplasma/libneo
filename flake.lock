@@ -21,17 +21,17 @@
     "fortfem": {
       "flake": false,
       "locked": {
-        "lastModified": 1797180295,
-        "narHash": "sha256-EIZBMUCJPZoUcbenvuzZmSyO4JSwXMbzu5evpCStwrQ=",
+        "lastModified": 1798203594,
+        "narHash": "sha256-sTwceMtUwgrIkglG/O4PlHeiQdaEdSVpCqGCLPGcj+E=",
         "owner": "lazy-fortran",
         "repo": "fortfem",
-        "rev": "a751776a00c5b974c5cc64b78d1e4004f8a58958",
+        "rev": "8bde5bb86f9df6e37528b8a2f49178a77d8418d7",
         "type": "github"
       },
       "original": {
         "owner": "lazy-fortran",
         "repo": "fortfem",
-        "rev": "a751776a00c5b974c5cc64b78d1e4004f8a58958",
+        "rev": "8bde5bb86f9df6e37528b8a2f49178a77d8418d7",
         "type": "github"
       }
     },
@@ -72,17 +72,17 @@
     "fortsparse": {
       "flake": false,
       "locked": {
-        "lastModified": 1797160622,
-        "narHash": "sha256-e/r3W9zcf85IMnZMz/4NTaeKoPBlgItmvIE66/FrCWE=",
+        "lastModified": 1797622085,
+        "narHash": "sha256-62fmI9t9FWQ6HcGwU3EK/SPswmaKXi905uEXDZFBhNI=",
         "owner": "lazy-fortran",
         "repo": "fortsparse",
-        "rev": "d92730c56d77f587a45bd15681d8ace737df1578",
+        "rev": "c7827d9205307d8875d7e0c473899ae59d185a42",
         "type": "github"
       },
       "original": {
         "owner": "lazy-fortran",
         "repo": "fortsparse",
-        "rev": "d92730c56d77f587a45bd15681d8ace737df1578",
+        "rev": "c7827d9205307d8875d7e0c473899ae59d185a42",
         "type": "github"
       }
     },
