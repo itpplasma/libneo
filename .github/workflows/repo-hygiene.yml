@@ -6,6 +6,6 @@ permissions:
   contents: read
 jobs:
   repo-hygiene:
-    uses: itpplasma/.github/.github/workflows/repo-hygiene.yml@04da3fc73d9ead713b93700de7bbf54049b5ac3e
+    uses: itpplasma/.github/.github/workflows/repo-hygiene.yml@a6d22d1522d75f14827918502c25c27e6e9eeb2d
     with:
-      hygiene-revision: 04da3fc73d9ead713b93700de7bbf54049b5ac3e
+      hygiene-revision: a6d22d1522d75f14827918502c25c27e6e9eeb2d
