@@ -77,7 +77,7 @@ contains
         logical, intent(in) :: periodic(3)
         type(BatchSplineData3D), intent(inout) :: spl
 
-        real(dp), dimension(:, :), allocatable  :: splcoe
+        real(dp), allocatable :: over3(:, :, :, :, :), over2(:, :, :, :, :), line(:, :)
         integer :: i1, i2, i3, iq  ! Loop indices
         integer :: k2, k3          ! Loop indices for polynomial order
         integer :: n1, n2, n3, n_quantities, istat
@@ -143,71 +143,69 @@ contains
             end if
         end if
 
-        ! Build each quantity in place, directly into spl%coeff(iq,...), so no
-        ! full-size temporary coefficient array is held (it doubled peak memory:
-        ! ~24 GB for the reactor chartmap and caused OOM during field loading).
-        ! Every line along one dimension is independent of the others.
+        ! The splines over x3 are kept for all lines, those over x2 for one i3 at a
+        ! time and thread. The full array, which is far larger than the cache, is
+        ! then written only once and in the order of its elements.
+        allocate (over3(0:N3_order, n3, n2, n1, n_quantities), stat=istat)
+        if (istat /= 0) then
+            error stop "construct_batch_splines_3d: Allocation failed for work array"
+        end if
+        !$omp parallel default(shared) private(i1, i2, i3, iq, k2, k3, line, over2)
+        allocate (over2(n1, 0:N2_order, 0:N3_order, n_quantities, n2))
+        !$omp do collapse(3) schedule(static)
         do iq = 1, n_quantities
-            !$omp parallel default(shared) private(i1, i2, i3, k2, k3, splcoe)
-            ! Spline over x3 first
-            allocate (splcoe(0:N3_order, n3))
-            !$omp do collapse(2) schedule(static)
-            do i2 = 1, n2
-                do i1 = 1, n1
-                    splcoe(0, :) = y_batch(i1, i2, :, iq)
-                    if (periodic(3)) then
-                        call spl_per(N3_order, n3, spl%h_step(3), splcoe)
-                    else
-                        call spl_reg(N3_order, n3, spl%h_step(3), splcoe)
-                    end if
-                    spl%coeff(iq, 0, 0, :, i1, i2, :) = splcoe
+            do i1 = 1, n1
+                do i2 = 1, n2
+                    over3(0, :, i2, i1, iq) = y_batch(i1, i2, :, iq)
+                    call spline_line(N3_order, periodic(3), n3, spl%h_step(3), &
+                                     over3(:, :, i2, i1, iq))
                 end do
             end do
-            !$omp end do
-            deallocate (splcoe)
-
-            ! Spline over x2 second
-            allocate (splcoe(0:N2_order, n2))
-            !$omp do collapse(2) schedule(static)
-            do i3 = 1, n3
+        end do
+        !$omp end do
+        !$omp do schedule(static)
+        do i3 = 1, n3
+            allocate (line(0:N2_order, n2))
+            do iq = 1, n_quantities
                 do i1 = 1, n1
                     do k3 = 0, N3_order
-                        splcoe(0, :) = spl%coeff(iq, 0, 0, k3, i1, :, i3)
-                        if (periodic(2)) then
-                            call spl_per(N2_order, n2, spl%h_step(2), splcoe)
-                        else
-                            call spl_reg(N2_order, n2, spl%h_step(2), splcoe)
-                        end if
-                        spl%coeff(iq, 0, :, k3, i1, :, i3) = splcoe
+                        line(0, :) = over3(k3, i3, :, i1, iq)
+                        call spline_line(N2_order, periodic(2), n2, spl%h_step(2), line)
+                        over2(i1, :, k3, iq, :) = line
                     end do
                 end do
             end do
-            !$omp end do
-            deallocate (splcoe)
-
-            ! Spline over x1 last - store in STANDARD order for consistency
-            allocate (splcoe(0:N1_order, n1))
-            !$omp do collapse(2) schedule(static)
-            do i3 = 1, n3
-                do i2 = 1, n2
+            deallocate (line)
+            allocate (line(0:N1_order, n1))
+            do i2 = 1, n2
+                do iq = 1, n_quantities
                     do k3 = 0, N3_order
                         do k2 = 0, N2_order
-                            splcoe(0, :) = spl%coeff(iq, 0, k2, k3, :, i2, i3)
-                            if (periodic(1)) then
-                                call spl_per(N1_order, n1, spl%h_step(1), splcoe)
-                            else
-                                call spl_reg(N1_order, n1, spl%h_step(1), splcoe)
-                            end if
-                            spl%coeff(iq, :, k2, k3, :, i2, i3) = splcoe
+                            line(0, :) = over2(:, k2, k3, iq, i2)
+                            call spline_line(N1_order, periodic(1), n1, spl%h_step(1), line)
+                            spl%coeff(iq, :, k2, k3, :, i2, i3) = line
                         end do
                     end do
                 end do
             end do
-            !$omp end do
-            deallocate (splcoe)
-            !$omp end parallel
+            deallocate (line)
         end do
+        !$omp end do
+        !$omp end parallel
     end subroutine construct_batch_splines_3d_legacy
+
+    subroutine spline_line(order, periodic, n, h, coeff)
+        integer, intent(in) :: order, n
+        logical, intent(in) :: periodic
+        real(dp), intent(in) :: h
+        real(dp), intent(inout) :: coeff(0:order, n)
+
+        if (periodic) then
+            call spl_per(order, n, h, coeff)
+        else
+            call spl_reg(order, n, h, coeff)
+        end if
+    end subroutine spline_line
 
     recursive subroutine construct_batch_splines_3d_lines(x_min, x_max, y_batch, order, &
                                                 periodic, spl)
