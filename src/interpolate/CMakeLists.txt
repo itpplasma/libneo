@@ -7,6 +7,7 @@ add_library(interpolate STATIC
     batch_interpolate_3d.f90
     batch_interpolate.f90
     cgls_dense.f90
+    periodic_grid.f90
     interpolate.f90)
 
 if(LIBNEO_BUILD_TESTING)

@@ -24,6 +24,7 @@ module boozer_sub
     use boozer_regular, only: build_boozer_regular, build_boozer_regular_hybrid, &
                               boozer_regular_field, &
                               boozer_regular_enabled
+    use periodic_grid, only: periodic_lines_t, table_intervals
     use boozer_surface, only: boozer_angle_grid_t, boozer_surface_transform
     use boozer_hybrid, only: boozer_hybrid_t, hybrid_surface_t, &
                              boozer_hybrid_init, hybrid_surface, hybrid_grid, &
@@ -129,6 +130,17 @@ module boozer_sub
     contains
         procedure :: at => table_shift
     end type table_shift_t
+
+    !> |B| along one Boozer angle on several surfaces, for the choice of the grid.
+    type, extends(periodic_lines_t) :: boozer_lines_t
+        type(boozer_hybrid_t), pointer :: h => null()
+        logical :: poloidal = .true.
+    contains
+        procedure :: sample => sample_boozer_lines
+    end type boozer_lines_t
+
+    !> Surfaces and values of the other angle of boozer_lines_t.
+    integer, parameter :: LINE_SURFACES = 8, LINE_ANGLES = 8
 
 contains
 
@@ -914,6 +926,70 @@ contains
 
     !> Populate the existing rho-grid/spline contract from the shared R1
     !> transform. No legacy angular or radial differentiation enters B_rho.
+    !> Refines the angular grid where Boozer angles compress the field.
+    subroutine refine_angles(h)
+        use boozer_coordinates_mod, only: ns_tp_B, n_theta_B, n_phi_B, h_theta_B, h_phi_B
+        type(boozer_hybrid_t), target, intent(in) :: h
+        type(boozer_lines_t) :: lines
+        integer, parameter :: COUNT = LINE_SURFACES*LINE_ANGLES
+        integer :: n_theta, n_phi
+
+        lines%h => h
+        n_theta = table_intervals(lines, COUNT, n_theta_B - 1, ns_tp_B)
+        lines%poloidal = .false.
+        n_phi = table_intervals(lines, COUNT, n_phi_B - 1, ns_tp_B)
+        h_theta_B = h_theta_B*real(n_theta_B - 1, dp)/real(n_theta, dp)
+        h_phi_B = h_phi_B*real(n_phi_B - 1, dp)/real(n_phi, dp)
+        if (n_theta >= n_theta_B .or. n_phi >= n_phi_B) &
+            print '(a,i0,a,i0)', ' Finer grid of the Boozer angles: ', n_theta, ' x ', n_phi
+        n_theta_B = n_theta + 1
+        n_phi_B = n_phi + 1
+    end subroutine refine_angles
+
+    subroutine sample_boozer_lines(self, values)
+        class(boozer_lines_t), intent(inout) :: self
+        real(dp), intent(out) :: values(:, :)
+        real(dp), allocatable :: theta(:), phi(:)
+        integer :: i
+
+        allocate (theta(merge(size(values, 1), LINE_ANGLES, self%poloidal)))
+        allocate (phi(merge(LINE_ANGLES, size(values, 1), self%poloidal)))
+        do i = 1, size(theta)
+            theta(i) = TWOPI*real(i - 1, dp)/real(size(theta), dp)
+        end do
+        do i = 1, size(phi)
+            phi(i) = TWOPI*real(i - 1, dp)/real(size(phi)*self%h%nfp, dp)
+        end do
+        !$omp parallel do
+        do i = 1, LINE_SURFACES
+            call sample_surface(i)
+        end do
+        !$omp end parallel do
+
+    contains
+
+        !> Every working array is local to the call.
+        subroutine sample_surface(i)
+            integer, intent(in) :: i
+            type(hybrid_surface_t) :: sv
+            real(dp), allocatable :: grid(:, :, :), shifts(:, :, :)
+            integer :: j, k
+
+            allocate (grid(5, size(theta), size(phi)), shifts(2, size(theta), size(phi)))
+            call hybrid_surface(self%h, (i - 0.5_dp)/LINE_SURFACES, sv, &
+                                with_spectrum=.false.)
+            call hybrid_grid(self%h, sv, theta, phi, grid, shifts, .false.)
+            do j = 1, LINE_ANGLES
+                k = j + (i - 1)*LINE_ANGLES
+                if (self%poloidal) then
+                    values(:, k) = grid(1, :, j)
+                else
+                    values(:, k) = grid(1, j, :)
+                end if
+            end do
+        end subroutine sample_surface
+    end subroutine sample_boozer_lines
+
     subroutine compute_boozer_data_hybrid(filename)
         use boozer_coordinates_mod, only: ns_s_B, ns_B, n_theta_B, n_phi_B, &
                                           hs_B, h_theta_B, h_phi_B, &
@@ -921,7 +997,7 @@ contains
         use new_vmec_stuff_mod, only: vmec_B_scale, vmec_RZ_scale
         use spline_vmec_sub, only: resolve_axis_healing_mode
         character(len=*), intent(in) :: filename
-        type(boozer_hybrid_t) :: h
+        type(boozer_hybrid_t), target :: h
         character(len=16) :: healing, boundary
         real(dp), allocatable :: theta(:), phi(:)
         real(dp) :: covar_scale
@@ -938,6 +1014,7 @@ contains
         call resolve_axis_healing_mode(healing, boundary)
         if (healing == 'smooth') call hybrid_smooth_axis(h, filename)
         call setup_hybrid_aphi(h)
+        call refine_angles(h)
         nt = n_theta_B - 1
         np = n_phi_B - 1
         allocate (theta(nt), phi(np))
