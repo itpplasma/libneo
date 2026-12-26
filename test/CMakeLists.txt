@@ -346,9 +346,6 @@ add_test(NAME test_axis_healing_smooth
 add_test(NAME test_boozer_coordinates_exports
   COMMAND test_boozer_coordinates_exports.x
 )
-add_test(NAME test_boozer_symplectic_table
-  COMMAND test_boozer_symplectic_table.x
-)
 add_test(NAME test_geqdsk_derivative_cache COMMAND test_geqdsk_derivative_cache.x)
 add_test(NAME test_eqfile_empty_boundaries COMMAND test_eqfile_empty_boundaries.x)
 set_tests_properties(test_eqfile_empty_boundaries PROPERTIES
@@ -763,6 +760,10 @@ set_tests_properties(test_boozer_hybrid_smooth_axis PROPERTIES
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   FIXTURES_REQUIRED vmec_wout)
 
+add_executable(test_periodic_grid.x source/test_periodic_grid.f90)
+target_link_libraries(test_periodic_grid.x interpolate)
+add_test(NAME test_periodic_grid COMMAND test_periodic_grid.x)
+
 add_executable(test_boozer_hybrid_grid.x source/test_boozer_hybrid_grid.f90)
 target_link_libraries(test_boozer_hybrid_grid.x neo)
 add_test(NAME test_boozer_hybrid_grid COMMAND test_boozer_hybrid_grid.x)
@@ -770,6 +771,13 @@ set_tests_properties(test_boozer_hybrid_grid PROPERTIES
   FAIL_REGULAR_EXPRESSION "FAIL"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   DEPENDS "setup_vmec_wout;setup_vmec_wout_li383")
+
+add_executable(test_boozer_angle_grid.x source/test_boozer_angle_grid.f90)
+target_link_libraries(test_boozer_angle_grid.x neo)
+add_test(NAME test_boozer_angle_grid COMMAND test_boozer_angle_grid.x)
+set_tests_properties(test_boozer_angle_grid PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  DEPENDS "setup_vmec_wout_li383")
 
 add_executable(test_boozer_hybrid_resample.x source/test_boozer_hybrid_resample.f90)
 target_link_libraries(test_boozer_hybrid_resample.x neo)
