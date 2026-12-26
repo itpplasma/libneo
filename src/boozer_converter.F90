@@ -68,8 +68,11 @@ module boozer_sub
     real(dp), parameter :: TWOPI = 2.0_dp*3.14159265358979_dp
     integer, parameter :: MAX_FIELD3D_QUANTITIES = 3
     integer, parameter :: BOOZER_SECDERS_RADIAL_MIXED = 3
-    ! Innermost flux surface sampled by compute_boozer_data.
-    real(dp), parameter :: BOOZER_S_MIN = 1.0e-6_dp
+    !> The row of the grids on the axis is the limit rho -> 0. Taken here, its terms of
+    !> order rho**2 are below the rounding error.
+    real(dp), parameter :: AXIS_RHO = 1.0e-6_dp
+    !> First s of the RK tables.
+    real(dp), parameter :: RK_S_MIN = 1.0e-6_dp
 
 
     !> Field of splint_boozer_rmix_device: A_phi with its first two radial
@@ -259,7 +262,8 @@ contains
         use vector_potentail_mod, only: ns, hs
         use new_vmec_stuff_mod, only: n_theta, n_phi, h_theta, h_phi, ns_s, ns_tp, nper
         use boozer_coordinates_mod, only: ns_s_B, ns_tp_B, ns_B, n_theta_B, n_phi_B, &
-                                          hs_B, h_theta_B, h_phi_B, use_B_r
+                                          hs_B, h_theta_B, h_phi_B, use_B_r, &
+                                          use_del_tp_B
 
         implicit none
         integer, intent(in) :: construction
@@ -284,6 +288,13 @@ contains
             call compute_boozer_data
         end if
 
+        call make_axis_unique(bmod_grid)
+        call make_axis_unique(delt_delp_V_grid(:, :, :, 1))
+        call make_axis_unique(delt_delp_V_grid(:, :, :, 2))
+        if (use_del_tp_B) then
+            call make_axis_unique(delt_delp_B_grid(:, :, :, 1))
+            call make_axis_unique(delt_delp_B_grid(:, :, :, 2))
+        end if
         call build_boozer_aphi_batch_spline
         call build_boozer_bcovar_tp_batch_spline
         call build_boozer_field3d_batch_spline
@@ -292,8 +303,20 @@ contains
 
     end subroutine get_boozer_coordinates_impl
 
+    !> A scalar has one value on the axis at every toroidal angle. A rest of its poloidal
+    !> harmonics there gives an infinite gradient (d/dtheta)/rho.
+    subroutine make_axis_unique(grid)
+        real(dp), intent(inout) :: grid(:, :, :)
+        integer :: i, n
+
+        n = size(grid, 2) - 1
+        do i = 1, size(grid, 3)
+            grid(1, :, i) = sum(grid(1, :n, i))/real(n, dp)
+        end do
+    end subroutine make_axis_unique
+
     !> Regular near-axis field from the internal VMEC->Boozer grid data. The
-    !> innermost grid node holds data sampled at rho = sqrt(BOOZER_S_MIN).
+    !> innermost grid node holds the limit at rho = AXIS_RHO.
     subroutine build_boozer_regular_internal
         use boozer_coordinates_mod, only: ns_B, hs_B, s_Bcovar_tp_B
         real(dp), allocatable :: rho_tor(:)
@@ -301,7 +324,7 @@ contains
 
         allocate (rho_tor(ns_B))
         do i_rho = 1, ns_B
-            rho_tor(i_rho) = max(real(i_rho - 1, dp)*hs_B, sqrt(BOOZER_S_MIN))
+            rho_tor(i_rho) = max(real(i_rho - 1, dp)*hs_B, AXIS_RHO)
         end do
         call build_boozer_regular_from_polar(rho_tor, bmod_grid, &
                                            s_Bcovar_tp_B(1, 1, :), s_Bcovar_tp_B(2, 1, :))
@@ -1114,7 +1137,7 @@ contains
             real(dp) :: rho
 
             allocate (values(5, nt, np), shifts(2, nt, np))
-            rho = max(real(i - 1, dp)*hs_B, sqrt(BOOZER_S_MIN))
+            rho = max(real(i - 1, dp)*hs_B, AXIS_RHO)
             call hybrid_surface(h, rho*rho, sv, with_spectrum=.false.)
             call hybrid_grid(h, sv, theta, phi, values, shifts, use_B_r)
             s_Bcovar_tp_B(1, 1, i) = covar_scale*sv%ci
@@ -1199,8 +1222,6 @@ contains
 
         implicit none
 
-        real(dp), parameter :: rho_min = sqrt(BOOZER_S_MIN)
-
         integer :: i_rho, i_theta, i_phi, nqua
         real(dp) :: s, theta, varphi, A_theta, A_phi
         real(dp) :: dA_theta_ds, dA_phi_ds, aiota
@@ -1272,7 +1293,7 @@ contains
         allocate (perqua_2D(nqua, n_theta_B, n_phi_B))
         !$omp do schedule(dynamic)
         do i_rho = 1, ns_B
-            rho_tor(i_rho) = max(real(i_rho - 1, dp)*hs_B, rho_min)
+            rho_tor(i_rho) = max(real(i_rho - 1, dp)*hs_B, AXIS_RHO)
             s = rho_tor(i_rho)**2
 
             do i_theta = 1, n_theta_B
@@ -1474,7 +1495,7 @@ contains
     !> Fill the compact single-precision RK tables of boozer_rk_tables from
     !> the Boozer splines of get_boozer_coordinates, so that a VMEC field can
     !> run the native CUDA RK path, which a chartmap otherwise supplies through
-    !> its rk_* variables. The grid spans s in [BOOZER_S_MIN, 1], theta in
+    !> its rk_* variables. The grid spans s in [RK_S_MIN, 1], theta in
     !> [0, 2 pi] and one field period in phi, endpoints included; the
     !> block-cubic tables need n - 1 divisible by 3 in every direction.
     subroutine build_rk_tables_from_boozer(n_s, n_theta, n_phi)
@@ -1497,7 +1518,7 @@ contains
         if (.not. (aphi_batch_spline_ready .and. field3d_batch_spline_ready)) &
             error stop "build_rk_tables_from_boozer: Boozer splines not initialized"
 
-        h = [(1.0_dp - BOOZER_S_MIN)/real(n_s - 1, dp), &
+        h = [(1.0_dp - RK_S_MIN)/real(n_s - 1, dp), &
              twopi/real(n_theta - 1, dp), &
              twopi/real(boozer_state%nper, dp)/real(n_phi - 1, dp)]
         if (allocated(rk_field_table)) then
@@ -1515,7 +1536,7 @@ contains
             do i_theta = 1, n_theta
                 theta = h(2)*real(i_theta - 1, dp)
                 do i_s = 1, n_s
-                    s = BOOZER_S_MIN + h(1)*real(i_s - 1, dp)
+                    s = RK_S_MIN + h(1)*real(i_s - 1, dp)
                     call splint_boozer_coord(s, theta, phi, 0, A_theta, A_phi, &
                                        dA_theta_dr, dA_phi_dr, d2A_phi_dr2, d3A_phi_dr3, &
                                              B_th, dB_th, d2B_th, B_ph, dB_ph, d2B_ph, &
@@ -1532,7 +1553,7 @@ contains
         end do
 
         rk_num_points = [n_s, n_theta, n_phi]
-        rk_x_min = [BOOZER_S_MIN, 0.0_dp, 0.0_dp]
+        rk_x_min = [RK_S_MIN, 0.0_dp, 0.0_dp]
         rk_h_step = h
         rk_inv_h_step = 1.0_dp/h
         rk_period = h*real(rk_num_points - 1, dp)
