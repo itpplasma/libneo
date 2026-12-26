@@ -40,8 +40,9 @@
 !> other routes (submodule boozer_hybrid_routes) use 4 max(mpol-1, mboz, mnu)
 !> + 8 and 4 max(ntor, nboz, nnu) + 8.
 module boozer_hybrid
-    use, intrinsic :: iso_fortran_env, only: dp => real64
+    use, intrinsic :: iso_fortran_env, only: dp => real64, error_unit
     use spl_three_to_five_sub, only: spl_reg
+    use batch_interpolate_types, only: BatchSplineData2D
     use vmec_axis_bmod, only: axis_bmod_t, axis_bmod_init, axis_bmod_blend
 
     implicit none
@@ -53,7 +54,7 @@ module boozer_hybrid
     public :: hybrid_grid, hybrid_covariant_radial
     public :: hybrid_field_kernel, hybrid_radial_row
     public :: hybrid_axis_row, boozer_axis_continuation_weights
-    public :: hybrid_smooth_axis
+    public :: hybrid_smooth_axis, invert_angle_map, angle_shift_t
     public :: hybrid_radial_second, hybrid_radial_second_t
     public :: hybrid_diag_t, hybrid_surface_diag
     public :: route_weight_kernel, route_radial_kernel, route_beta_kernel
@@ -180,6 +181,28 @@ module boozer_hybrid
         integer, allocatable :: res_m(:), res_n(:)
         real(dp), allocatable :: res_dist(:), res_f(:), res_amp(:)
     end type hybrid_diag_t
+
+    !> Periodic differences between the angles of two coordinate systems on a surface.
+    type, abstract :: angle_shift_t
+    contains
+        procedure(shift_at), deferred :: at
+    end type angle_shift_t
+
+    abstract interface
+        !> gradient(j, i) is the derivative of value(i) over x(j).
+        subroutine shift_at(self, x, value, gradient)
+            import :: angle_shift_t, dp
+            class(angle_shift_t), intent(in) :: self
+            real(dp), intent(in) :: x(2)
+            real(dp), intent(out) :: value(2), gradient(2, 2)
+        end subroutine shift_at
+    end interface
+
+    type, extends(angle_shift_t) :: spline_shift_t
+        type(BatchSplineData2D) :: spl
+    contains
+        procedure :: at => spline_shift
+    end type spline_shift_t
 
     interface
         !> Exact radial covector of the covariant route, shared by Hamada II
@@ -804,29 +827,54 @@ contains
         if (present(with_spectrum)) then
             if (.not. with_spectrum) return
         end if
+        call check_quadrature(h, sv)
         allocate (sv%spec(NSPEC, h%mnboz))
         call project(h, sv, reshape([sv%dj*sv%f(1, :), sv%dj*sv%nu, sv%dj*sv%f(4, :)], &
                                     [npt, 3]), sv%spec)
     end subroutine hybrid_surface
 
-    !> Covariant-route values on an arbitrary uniform consumer angle grid.
-    !> The rows are |B|, |grad s|, B_s, theta_B-theta and phi_B-phi, in SI.
-    !> Both the moving-node projection and synthesis are spectral. The source
-    !> shifts are separately synthesized in VMEC angles, for the forward map.
+    !> Warns if the quadrature aliases the Boozer spectrum. The phase m theta_B - n N phi_B
+    !> turns fastest where the slope of the angle map is largest. |B| has the right spectrum
+    !> with 1.4 nodes per turn there, and is wrong by its own size with 0.9.
+    subroutine check_quadrature(h, sv)
+        type(boozer_hybrid_t), intent(in) :: h
+        type(hybrid_surface_t), intent(in) :: sv
+        real(dp), parameter :: NODES = 1.4_dp
+        real(dp), allocatable :: m_turns(:), n_turns(:)
+        integer :: nt, np
+
+        allocate (m_turns(size(sv%nut)), n_turns(size(sv%nut)))
+        m_turns = real(h%mboz - 1, dp)*abs(1.0_dp + sv%x(8, :) + sv%iota*sv%nut)
+        n_turns = real(h%nboz*h%nfp, dp)*abs(sv%nut)
+        nt = ceiling(NODES*maxval(m_turns + n_turns))
+        m_turns = real(h%mboz - 1, dp)*abs(sv%x(9, :) + sv%iota*sv%nup)/real(h%nfp, dp)
+        n_turns = real(h%nboz, dp)*abs(1.0_dp + sv%nup)
+        np = ceiling(NODES*maxval(m_turns + n_turns))
+        if (nt <= h%nt .and. (np <= h%np .or. h%axisym)) return
+        write (error_unit, '(a, f7.4, 2(a, i0))') &
+            'WARNING: the Boozer spectrum at s = ', sv%s, &
+            ' is wrong. The quadrature needs n_theta >= ', nt, ' and n_phi >= ', np
+    end subroutine check_quadrature
+
+    !> Covariant-route values on the grid theta x phi of Boozer angles. The rows are
+    !> |B|, |grad s|, B_s, theta_B-theta and phi_B-phi, in SI. The angle map is inverted
+    !> at every point and the source series is summed there. A spectrum in Boozer angles
+    !> would need of the order of max(1/D) times more modes, and a quadrature grid finer
+    !> by the largest slope of the map, both unknown in advance. The source shifts are
+    !> separately synthesized in VMEC angles, for the forward map.
     subroutine hybrid_grid(h, sv, theta, phi, values, shifts_v, with_radial)
         type(boozer_hybrid_t), intent(in) :: h
         type(hybrid_surface_t), intent(inout) :: sv
         real(dp), intent(in) :: theta(:), phi(:)
         real(dp), intent(out) :: values(:, :, :), shifts_v(:, :, :)
         logical, intent(in) :: with_radial
-        real(dp), allocatable :: u(:, :), spec(:, :)
-        complex(dp), allocatable :: et(:, :), ep(:, :), c(:, :)
-        integer :: nf, k, j, m, n, npt
+        real(dp), allocatable :: u(:, :), x(:, :), v(:, :)
+        integer :: j
 
         if (h%route /= SFL_COVARIANT) &
             error stop 'hybrid_grid: the compatibility grid supports only sfl_covariant'
-        npt = h%nt*h%np
-        allocate (u(npt, 5), spec(10, h%mnboz))
+        allocate (u(h%nt*h%np, 3), x(2, size(theta)*size(phi)))
+        allocate (v(size(theta)*size(phi), 3))
         u(:, 1) = sv%f(1, :)
         call axis_bmod_blend(h%axis_bmod, sv%s, h%theta, h%phi, u(:, 1))
         u(:, 2) = sv%f(4, :)
@@ -835,32 +883,188 @@ contains
             if (.not. allocated(sv%beta)) call hybrid_covariant_radial(h, sv)
             u(:, 3) = sv%beta
         end if
-        u(:, 4) = sv%lam + sv%iota*sv%nu
-        u(:, 5) = sv%nu
-        do j = 1, 5
-            u(:, j) = sv%dj*u(:, j)
+        call source_angles(h, sv, theta, phi, x)
+        call synth_points(h, u, x, v)
+        do j = 1, 3
+            values(j, :, :) = reshape(v(:, j), [size(theta), size(phi)])
         end do
-        call project(h, sv, u, spec)
-        allocate (et(size(theta), 0:h%mboz - 1))
-        allocate (ep(-h%nboz:h%nboz, size(phi)))
-        allocate (c(0:h%mboz - 1, -h%nboz:h%nboz))
-        do m = 0, h%mboz - 1
-            et(:, m) = exp(IU*real(m, dp)*theta)
-        end do
-        do n = -h%nboz, h%nboz
-            ep(n, :) = exp(-IU*real(n*h%nfp, dp)*phi)
-        end do
-        do nf = 1, 5
-            c = 0.0_dp
-            do k = 1, h%mnboz
-                c(h%xm_b(k), h%xn_b(k)/h%nfp) = &
-                    cmplx(spec(2*nf - 1, k), -spec(2*nf, k), dp)
-            end do
-            values(nf, :, :) = real(matmul(matmul(et, c), ep), dp)
-        end do
+        values(4, :, :) = spread(theta, 2, size(phi)) &
+                          - reshape(x(1, :), [size(theta), size(phi)])
+        values(5, :, :) = spread(phi, 1, size(theta)) &
+                          - reshape(x(2, :), [size(theta), size(phi)])
         call resample_vmec(h, sv%lam + sv%iota*sv%nu, theta, phi, shifts_v(1, :, :))
         call resample_vmec(h, sv%nu, theta, phi, shifts_v(2, :, :))
     end subroutine hybrid_grid
+
+    !> VMEC angles x(:, p) of the points of the grid theta x phi of Boozer angles.
+    !> Splines give x, a Newton step on the exact series removes their error.
+    subroutine source_angles(h, sv, theta, phi, x)
+        use batch_interpolate_2d, only: construct_batch_splines_2d_lines, &
+                                        destroy_batch_splines_2d
+        type(boozer_hybrid_t), intent(in) :: h
+        type(hybrid_surface_t), intent(in) :: sv
+        real(dp), intent(in) :: theta(:), phi(:)
+        real(dp), intent(out) :: x(:, :)
+        !> The splines need at least this many intervals.
+        integer, parameter :: MIN_INTERVALS = 8
+        type(spline_shift_t) :: shift
+        real(dp), allocatable :: closed(:, :, :), jac(:, :, :), exact(:, :), u(:, :)
+        real(dp) :: b(2), rest(2), value(2), y(2)
+        integer :: i, j, p, copies
+
+        allocate (u(h%nt*h%np, 2))
+        u(:, 1) = sv%lam + sv%iota*sv%nu
+        u(:, 2) = sv%nu
+        copies = (MIN_INTERVALS + h%np - 1)/h%np
+        allocate (closed(h%nt + 1, copies*h%np + 1, 2))
+        do j = 1, size(closed, 2)
+            p = h%nt*modulo(j - 1, h%np)
+            closed(:h%nt, j, :) = u(p + 1:p + h%nt, :)
+        end do
+        closed(h%nt + 1, :, :) = closed(1, :, :)
+        call construct_batch_splines_2d_lines([0.0_dp, 0.0_dp], &
+            [TWOPI, TWOPI*real(copies, dp)/real(h%nfp, dp)], closed, [5, 5], &
+            [.true., .true.], shift%spl)
+        allocate (jac(2, 2, size(x, 2)), exact(size(x, 2), 2))
+        do p = 1, size(x, 2)
+            i = 1 + modulo(p - 1, size(theta))
+            j = 1 + (p - 1)/size(theta)
+            b = [theta(i), phi(j)]
+            ! The neighbour in theta is a good start, except at the first point.
+            if (i == 1) y = b
+            call invert_angle_map(shift, b, y)
+            x(:, p) = y
+            call shift%at(y, value, jac(:, :, p))
+        end do
+        call synth_points(h, u, x, exact)
+        do p = 1, size(x, 2)
+            b = [theta(1 + modulo(p - 1, size(theta))), phi(1 + (p - 1)/size(theta))]
+            rest = x(:, p) + exact(p, :) - b
+            x(:, p) = x(:, p) - newton_step(rest, jac(:, :, p))
+        end do
+        call destroy_batch_splines_2d(shift%spl)
+    end subroutine source_angles
+
+    subroutine spline_shift(self, x, value, gradient)
+        use batch_interpolate_2d, only: evaluate_batch_splines_2d_der
+        class(spline_shift_t), intent(in) :: self
+        real(dp), intent(in) :: x(2)
+        real(dp), intent(out) :: value(2), gradient(2, 2)
+
+        call evaluate_batch_splines_2d_der(self%spl, x, value, gradient)
+    end subroutine spline_shift
+
+    !> Root x of x + shift(x) = b, starting from x. The angle map of a flux surface is
+    !> one to one and its Jacobian is positive, so the gradient of |x + shift - b|**2
+    !> vanishes only at the root. Halving each Newton step until the residual falls by a
+    !> quarter of that step therefore converges from every start, also where the slope of
+    !> the map varies by a factor 100. A plain Newton iteration does not.
+    subroutine invert_angle_map(shift, b, x)
+        class(angle_shift_t), intent(in) :: shift
+        real(dp), intent(in) :: b(2)
+        real(dp), intent(inout) :: x(2)
+        integer, parameter :: ITERATIONS = 200
+        real(dp) :: value(2), gradient(2, 2), rest(2), step(2), trial(2), length, floor
+        integer :: i
+
+        floor = 4.0_dp*epsilon(1.0_dp)*(1.0_dp + maxval(abs(b)))
+        call shift%at(x, value, gradient)
+        rest = x + value - b
+        do i = 1, ITERATIONS
+            if (norm2(rest) <= floor) return
+            step = newton_step(rest, gradient)
+            length = 1.0_dp
+            do
+                trial = x - length*step
+                call shift%at(trial, value, gradient)
+                value = trial + value - b
+                if (norm2(value) <= (1.0_dp - 0.25_dp*length)*norm2(rest)) exit
+                length = 0.5_dp*length
+                ! The residual is at the rounding level.
+                if (length*norm2(step) <= floor) return
+            end do
+            x = trial
+            rest = value
+        end do
+    end subroutine invert_angle_map
+
+    !> Solves the linearised map, (1 + gradient^T) step = rest.
+    pure function newton_step(rest, gradient) result(step)
+        real(dp), intent(in) :: rest(2), gradient(2, 2)
+        real(dp) :: step(2), a, b, c, d
+
+        a = 1.0_dp + gradient(1, 1)
+        b = gradient(2, 1)
+        c = gradient(1, 2)
+        d = 1.0_dp + gradient(2, 2)
+        step = [d*rest(1) - b*rest(2), a*rest(2) - c*rest(1)]/(a*d - b*c)
+    end function newton_step
+
+    !> Sums at the points x(:, p) the Fourier series through the values u on the
+    !> source grid.
+    subroutine synth_points(h, u, x, v)
+        type(boozer_hybrid_t), intent(in) :: h
+        real(dp), intent(in) :: u(:, :), x(:, :)
+        real(dp), intent(out) :: v(:, :)
+        !> Points per block, for the cache.
+        integer, parameter :: BLOCK = 256
+        complex(dp), allocatable :: c(:, :)
+        real(dp), allocatable :: series(:, :, :, :), et(:, :), ep(:, :), rows(:, :, :, :)
+        integer :: k, p, last, q, nk, np
+
+        ! The harmonics -k are the complex conjugates of k.
+        nk = h%nt/2 + 1
+        np = h%np
+        allocate (c(nk, np), series(2*nk, np, 2, size(u, 2)), rows(BLOCK, np, 2, size(u, 2)))
+        allocate (et(BLOCK, 2*nk), ep(BLOCK, 2*np))
+        do q = 1, size(u, 2)
+            c = matmul(matmul(h%ft(:nk, :), reshape(u(:, q), [h%nt, np])), &
+                       transpose(h%fp))/real(h%nt*np, dp)
+            c(2:(h%nt + 1)/2, :) = 2.0_dp*c(2:(h%nt + 1)/2, :)
+            series(:nk, :, 1, q) = real(c, dp)
+            series(nk + 1:, :, 1, q) = -aimag(c)
+            series(:nk, :, 2, q) = aimag(c)
+            series(nk + 1:, :, 2, q) = real(c, dp)
+        end do
+        do p = 1, size(x, 2), BLOCK
+            last = min(BLOCK, size(x, 2) - p + 1)
+            call harmonics(x(1, p:p + last - 1), [(k, k=0, nk - 1)], et(:last, :))
+            call harmonics(real(h%nfp, dp)*x(2, p:p + last - 1), &
+                           nint(h%kn)/h%nfp, ep(:last, :))
+            call dgemm('N', 'N', last, 2*np*size(u, 2), 2*nk, 1.0_dp, et, BLOCK, &
+                       series, 2*nk, 0.0_dp, rows, BLOCK)
+            do q = 1, size(u, 2)
+                v(p:p + last - 1, q) = 0.0_dp
+                do k = 1, np
+                    v(p:p + last - 1, q) = v(p:p + last - 1, q) &
+                        + rows(:last, k, 1, q)*ep(:last, k) &
+                        - rows(:last, k, 2, q)*ep(:last, np + k)
+                end do
+            end do
+        end do
+
+    contains
+
+        !> Columns cos(k x) and then sin(k x) for the integers k, by powers of exp(i x).
+        subroutine harmonics(x, k, table)
+            real(dp), intent(in) :: x(:)
+            integer, intent(in) :: k(:)
+            real(dp), intent(out) :: table(:, :)
+            complex(dp) :: base(size(x)), power(size(x))
+            integer :: j, m
+
+            base = cmplx(cos(x), sin(x), dp)
+            power = (1.0_dp, 0.0_dp)
+            do m = 0, maxval(abs(k))
+                do j = 1, size(k)
+                    if (abs(k(j)) /= m) cycle
+                    table(:, j) = real(power, dp)
+                    table(:, size(k) + j) = sign(1, k(j))*aimag(power)
+                end do
+                power = power*base
+            end do
+        end subroutine harmonics
+    end subroutine synth_points
 
     !> Fourier resampling on the source chart; no moving-node interpolation.
     subroutine resample_vmec(h, v, theta, phi, f)

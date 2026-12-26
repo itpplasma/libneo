@@ -27,7 +27,7 @@ module boozer_sub
     use boozer_surface, only: boozer_angle_grid_t, boozer_surface_transform
     use boozer_hybrid, only: boozer_hybrid_t, hybrid_surface_t, &
                              boozer_hybrid_init, hybrid_surface, hybrid_grid, &
-                             hybrid_smooth_axis
+                             hybrid_smooth_axis, invert_angle_map, angle_shift_t
     use boozer_vmec_ad, only: BOOZER_HYBRID, BOOZER_LEGACY
     use boozer_hybrid_quality, only: sfl_quality_config_t, sfl_quality_t, &
                                      sfl_status_t, sfl_quality_check, sfl_raise, &
@@ -142,6 +142,13 @@ module boozer_sub
     type(BatchSplineData3D), save :: delt_delp_B_batch_spline
     logical, save :: delt_delp_B_batch_spline_ready = .false.
     real(dp), allocatable, save :: delt_delp_B_grid(:, :, :, :)
+
+    !> Boozer minus VMEC angles from the table on the surface r.
+    type, extends(angle_shift_t) :: table_shift_t
+        real(dp) :: r = 0.0_dp
+    contains
+        procedure :: at => table_shift
+    end type table_shift_t
 
 contains
 
@@ -1016,51 +1023,26 @@ contains
     !> Convert Boozer angles (r, vartheta_B, varphi_B) to VMEC angles (theta, varphi)
     !> by Newton iteration on the VMEC-angle transform.
     subroutine boozer_to_vmec(r, vartheta_B, varphi_B, theta, varphi)
-        use boozer_coordinates_mod, only: use_del_tp_B
-
         real(dp), intent(in) :: r, vartheta_B, varphi_B
         real(dp), intent(out) :: theta, varphi
+        type(table_shift_t) :: shift
+        real(dp) :: x(2)
 
-        real(dp), parameter :: epserr = 1.0e-14_dp
-        integer, parameter :: niter = 100
-
-        integer :: iter
-        real(dp) :: deltheta_BV, delphi_BV
-        real(dp) :: f1, f2, f11, f12, f21, f22, delthe, delphi, det
-        real(dp), dimension(2) :: ddeltheta_BV, ddelphi_BV
-
-        if (use_del_tp_B) then
-            call delthe_delphi_BV(1, r, vartheta_B, varphi_B, deltheta_BV, delphi_BV, &
-                                  ddeltheta_BV, ddelphi_BV)
-
-            theta = vartheta_B - deltheta_BV
-            varphi = varphi_B - delphi_BV
-        else
-            theta = vartheta_B
-            varphi = varphi_B
-        end if
-
-        do iter = 1, niter
-            call delthe_delphi_BV(0, r, theta, varphi, deltheta_BV, delphi_BV, &
-                                  ddeltheta_BV, ddelphi_BV)
-
-            f1 = theta + deltheta_BV - vartheta_B
-            f2 = varphi + delphi_BV - varphi_B
-            f11 = 1.0_dp + ddeltheta_BV(1)
-            f12 = ddeltheta_BV(2)
-            f21 = ddelphi_BV(1)
-            f22 = 1.0_dp + ddelphi_BV(2)
-
-            det = f11*f22 - f12*f21
-            delthe = (f2*f12 - f1*f22)/det
-            delphi = (f1*f21 - f2*f11)/det
-
-            theta = theta + delthe
-            varphi = varphi + delphi
-            if (abs(delthe) + abs(delphi) .lt. epserr) exit
-        end do
-
+        shift%r = r
+        x = [vartheta_B, varphi_B]
+        call invert_angle_map(shift, [vartheta_B, varphi_B], x)
+        theta = x(1)
+        varphi = x(2)
     end subroutine boozer_to_vmec
+
+    subroutine table_shift(self, x, value, gradient)
+        class(table_shift_t), intent(in) :: self
+        real(dp), intent(in) :: x(2)
+        real(dp), intent(out) :: value(2), gradient(2, 2)
+
+        call delthe_delphi_BV(0, self%r, x(1), x(2), value(1), value(2), &
+                              gradient(:, 1), gradient(:, 2))
+    end subroutine table_shift
 
     !> Populate the existing rho-grid/spline contract from the shared R1
     !> transform. No legacy angular or radial differentiation enters B_rho.
@@ -1075,19 +1057,16 @@ contains
         character(len=16) :: healing, boundary
         real(dp), allocatable :: theta(:), phi(:)
         real(dp) :: covar_scale
-        integer :: i, nt, np, mb, nb
+        !> Nodes of the source grid per period of the shortest VMEC mode. The error of |B|
+        !> is below 2e-5 where the angle map is 16 times compressed, and 1e-14 in a
+        !> quasi-axisymmetric device.
+        integer, parameter :: NODES = 8
+        integer :: i, nt, np
 
+        ! The first call only reads the largest mode numbers.
         call boozer_hybrid_init(h, filename, 1, 0)
-        ! The radial covector and metric have a broader spectrum than |B|.
-        ! Resolve them with twice the usual output cutoff before sampling the
-        ! consumer's spline grid. The quadrature keeps the default grid of
-        ! boozer_hybrid_init, 4 max(mpol - 1, mboz) + 8 by 4 max(ntor, nboz) + 8,
-        ! as booz_xform does. A grid of only 2 mboz + 8 aliases the D-weighted
-        ! integrand into the top modes, which are small in |B| but enter dB/dphi
-        ! with the factor n N.
-        mb = 4*(h%mmax + 1)
-        nb = 4*h%nmax
-        call boozer_hybrid_init(h, filename, mb, nb)
+        call boozer_hybrid_init(h, filename, 1, 0, n_theta=NODES*h%mmax + 8, &
+                                n_phi=NODES*h%nmax + 8)
         call resolve_axis_healing_mode(healing, boundary)
         if (healing == 'smooth') call hybrid_smooth_axis(h, filename)
         call setup_hybrid_aphi(h)
