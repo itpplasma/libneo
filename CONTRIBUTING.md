@@ -5,13 +5,14 @@ and architectural notes in [DESIGN.md](DESIGN.md).
 
 ## Dependency pins
 
-Fortio, Fortnum and FortFEM revisions are defined in `fpm.toml`; both the main
-CMake build and the standalone `h5merge` tool read them and add the
+Fortio, FortStd, Fortnum and FortFEM revisions are defined in `fpm.toml`; both
+the main CMake build and the standalone `h5merge` tool read them and add the
 dependencies through [ItpDeps](https://github.com/itpplasma/cmake-deps)
 (`cmake/ItpDeps.cmake`, copied unchanged from a release). To test another
 revision, configure with `-DITP_FORTIO_REF=<ref>`, `-DITP_FORTNUM_REF=<ref>` or
 `-DITP_FORTFEM_REF=<ref>`; to use a local checkout, with
-`-DFETCHCONTENT_SOURCE_DIR_FORTNUM=<dir>` and the like. FortFEM uses libneo's
+`-DFETCHCONTENT_SOURCE_DIR_FORTNUM=<dir>` and the like. Fortio uses libneo's
+FortStd and fetches its own FortZip pin. FortFEM uses libneo's
 Fortnum and fetches its own FortSparse pin; libneo builds it without plotting,
 so it does not fetch FortPlot.
 
