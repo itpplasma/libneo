@@ -856,6 +856,15 @@ set_tests_properties(test_boozer_covariant_identity PROPERTIES
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   FIXTURES_REQUIRED vmec_wout_li383)
 
+add_executable(test_boozer_axis_unique.x source/test_boozer_axis_unique.f90)
+target_link_libraries(test_boozer_axis_unique.x neo)
+add_test(NAME test_boozer_axis_unique
+  COMMAND test_boozer_axis_unique.x)
+set_tests_properties(test_boozer_axis_unique PROPERTIES
+  FAIL_REGULAR_EXPRESSION "FAIL"
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  FIXTURES_REQUIRED vmec_wout)
+
 add_executable(test_boozer_rmix_device.x source/test_boozer_rmix_device.f90)
 target_link_libraries(test_boozer_rmix_device.x neo)
 add_test(NAME test_boozer_rmix_device
