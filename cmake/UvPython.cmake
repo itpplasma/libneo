@@ -29,9 +29,8 @@ if(UV_EXECUTABLE)
         endif()
         message(WARNING "uv sync failed; the chartmap Python tools are unavailable:\n${_uv_out}")
     endif()
-elseif(LIBNEO_BUILD_TESTING)
-    message(FATAL_ERROR "uv not found; the Python tests need the uv project venv")
 else()
+    # The CI images have no uv and bring the packages in the system Python.
     message(STATUS "uv not found; install uv or sync the required project extra")
 endif()
 
