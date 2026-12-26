@@ -7,6 +7,7 @@
 !> to high precision modulo the angular periods.
 program test_boozer_angle_roundtrip
     use, intrinsic :: iso_fortran_env, only: dp => real64
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_value, ieee_quiet_nan
     use boozer_coordinates_mod, only: use_B_r
     use new_vmec_stuff_mod, only: nper
     use boozer_sub, only: get_boozer_coordinates, vmec_to_boozer, boozer_to_vmec
@@ -41,10 +42,24 @@ program test_boozer_angle_roundtrip
         end do
     end do
 
+    call check_nan(test_failed)
     if (test_failed) error stop "boozer angle transform is not invertible"
     print *, "vmec<->boozer angle transform round-trips at all points"
 
 contains
+
+    !> The angles of a lost marker are NaN. They stay NaN and do not stall the inversion.
+    subroutine check_nan(test_failed)
+        logical, intent(inout) :: test_failed
+        real(dp) :: nan, theta, varphi
+
+        nan = ieee_value(1.0_dp, ieee_quiet_nan)
+        call boozer_to_vmec(0.5_dp, nan, nan, theta, varphi)
+        if (.not. (ieee_is_nan(theta) .and. ieee_is_nan(varphi))) then
+            print *, "NaN Boozer angles give ", theta, varphi
+            test_failed = .true.
+        end if
+    end subroutine check_nan
 
     !> Forward then inverse: VMEC -> Boozer -> VMEC must recover the input.
     subroutine check_vmec_roundtrip(s, theta, varphi, test_failed)

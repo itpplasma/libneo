@@ -926,10 +926,16 @@ add_test(NAME test_lambda_half_to_full COMMAND test_lambda_half_to_full.x)
 set_tests_properties(test_lambda_half_to_full PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL")
 
 add_executable(test_boozer_angle_roundtrip.x source/test_boozer_angle_roundtrip.f90)
+# The test uses ieee_is_nan, which -ffast-math folds to false.
+if(CMAKE_Fortran_COMPILER_ID STREQUAL "GNU")
+  set_source_files_properties(source/test_boozer_angle_roundtrip.f90
+    PROPERTIES COMPILE_OPTIONS "-fno-finite-math-only")
+endif()
 target_link_libraries(test_boozer_angle_roundtrip.x neo)
 add_test(NAME test_boozer_angle_roundtrip
   COMMAND test_boozer_angle_roundtrip.x)
 set_tests_properties(test_boozer_angle_roundtrip PROPERTIES
+  TIMEOUT 60
   FAIL_REGULAR_EXPRESSION "STOP"
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   FIXTURES_REQUIRED vmec_wout)

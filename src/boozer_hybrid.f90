@@ -963,9 +963,10 @@ contains
         class(angle_shift_t), intent(in) :: shift
         real(dp), intent(in) :: b(2)
         real(dp), intent(inout) :: x(2)
-        integer, parameter :: ITERATIONS = 200
+        !> A step halved more often is below the rounding error of the angles.
+        integer, parameter :: ITERATIONS = 200, HALVINGS = 60
         real(dp) :: value(2), gradient(2, 2), rest(2), step(2), trial(2), length, floor
-        integer :: i
+        integer :: i, j
 
         floor = 4.0_dp*epsilon(1.0_dp)*(1.0_dp + maxval(abs(b)))
         call shift%at(x, value, gradient)
@@ -974,7 +975,7 @@ contains
             if (norm2(rest) <= floor) return
             step = newton_step(rest, gradient)
             length = 1.0_dp
-            do
+            do j = 1, HALVINGS
                 trial = x - length*step
                 call shift%at(trial, value, gradient)
                 value = trial + value - b
@@ -983,6 +984,8 @@ contains
                 ! The residual is at the rounding level.
                 if (length*norm2(step) <= floor) return
             end do
+            ! The angles of a lost marker are NaN.
+            if (j > HALVINGS) return
             x = trial
             rest = value
         end do
