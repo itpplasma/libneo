@@ -7,7 +7,8 @@
 !> to high precision modulo the angular periods.
 program test_boozer_angle_roundtrip
     use, intrinsic :: iso_fortran_env, only: dp => real64
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_value, ieee_quiet_nan
+    use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_value, ieee_quiet_nan, &
+        ieee_invalid, ieee_get_halting_mode, ieee_set_halting_mode, ieee_set_flag
     use boozer_coordinates_mod, only: use_B_r
     use new_vmec_stuff_mod, only: nper
     use boozer_sub, only: get_boozer_coordinates, vmec_to_boozer, boozer_to_vmec
@@ -52,9 +53,15 @@ contains
     subroutine check_nan(test_failed)
         logical, intent(inout) :: test_failed
         real(dp) :: nan, theta, varphi
+        logical :: halts
 
+        ! Debug builds stop at a comparison with NaN.
+        call ieee_get_halting_mode(ieee_invalid, halts)
+        call ieee_set_halting_mode(ieee_invalid, .false.)
         nan = ieee_value(1.0_dp, ieee_quiet_nan)
         call boozer_to_vmec(0.5_dp, nan, nan, theta, varphi)
+        call ieee_set_flag(ieee_invalid, .false.)
+        call ieee_set_halting_mode(ieee_invalid, halts)
         if (.not. (ieee_is_nan(theta) .and. ieee_is_nan(varphi))) then
             print *, "NaN Boozer angles give ", theta, varphi
             test_failed = .true.
