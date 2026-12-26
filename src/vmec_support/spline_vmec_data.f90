@@ -6,6 +6,8 @@ module spline_vmec_sub
 
    !> rho**|m| is divided out up to this power in the smooth axis healing.
    integer, parameter, private :: m_smooth_max = 50
+   !> Largest number of spline coefficients in one direction.
+   integer, parameter, private :: N_MAX = 6
 
 contains
 
@@ -69,7 +71,7 @@ contains
 
       ! A_phi = -chi = -(poloidal flux/2pi) = -torflux * integral(iota ds), the
       ! toroidal covariant component A_zeta. The toroidal flux psi_tor sits on the
-      ! poloidal component instead: A_theta = torflux*s (interpolate_vector_potential).
+      ! poloidal component instead: A_theta = torflux*s (evaluate_vector_potential).
       if (allocated(sA_phi)) deallocate (sA_phi)
       allocate (sA_phi(ns_A + 1, ns))
       do k = 0, ns_A
@@ -153,11 +155,11 @@ contains
 
       ! Allocate spline arrays
       if (allocated(sR)) deallocate (sR)
-      allocate (sR(ns_s + 1, ns_tp + 1, ns_tp + 1, ns, n_theta, n_phi))
+      allocate (sR(ns_tp + 1, ns_tp + 1, ns_s + 1, ns, n_theta, n_phi))
       if (allocated(sZ)) deallocate (sZ)
-      allocate (sZ(ns_s + 1, ns_tp + 1, ns_tp + 1, ns, n_theta, n_phi))
+      allocate (sZ(ns_tp + 1, ns_tp + 1, ns_s + 1, ns, n_theta, n_phi))
       if (allocated(slam)) deallocate (slam)
-      allocate (slam(ns_s + 1, ns_tp + 1, ns_tp + 1, ns, n_theta, n_phi))
+      allocate (slam(ns_tp + 1, ns_tp + 1, ns_s + 1, ns, n_theta, n_phi))
 
       sR(1, 1, 1, :, :, :) = 0.d0
       sZ(1, 1, 1, :, :, :) = 0.d0
@@ -360,9 +362,9 @@ contains
 !$omp do
       do is = 1, ns
          do i_theta = 1, n_theta
-            call spline_1d_periodic(sR(1, 1, :, is, i_theta, :), ns_tp, h_phi)
-            call spline_1d_periodic(sZ(1, 1, :, is, i_theta, :), ns_tp, h_phi)
-            call spline_1d_periodic(slam(1, 1, :, is, i_theta, :), ns_tp, h_phi)
+            call spline_1d_periodic(sR(:, 1, 1, is, i_theta, :), ns_tp, h_phi)
+            call spline_1d_periodic(sZ(:, 1, 1, is, i_theta, :), ns_tp, h_phi)
+            call spline_1d_periodic(slam(:, 1, 1, is, i_theta, :), ns_tp, h_phi)
          end do
       end do
 !$omp end do
@@ -381,9 +383,9 @@ contains
       do is = 1, ns
          do i_phi = 1, n_phi
             do isp = 1, ns_tp + 1
-               call spline_1d_periodic(sR(1, :, isp, is, :, i_phi), ns_tp, h_theta)
-               call spline_1d_periodic(sZ(1, :, isp, is, :, i_phi), ns_tp, h_theta)
-               call spline_1d_periodic(slam(1, :, isp, is, :, i_phi), ns_tp, h_theta)
+               call spline_1d_periodic(sR(isp, :, 1, is, :, i_phi), ns_tp, h_theta)
+               call spline_1d_periodic(sZ(isp, :, 1, is, :, i_phi), ns_tp, h_theta)
+               call spline_1d_periodic(slam(isp, :, 1, is, :, i_phi), ns_tp, h_theta)
             end do
          end do
       end do
@@ -404,9 +406,9 @@ contains
          do i_phi = 1, n_phi
             do ist = 1, ns_tp + 1
                do isp = 1, ns_tp + 1
-                  call spline_1d_regular(sR(:, ist, isp, :, i_theta, i_phi), ns_s, hs)
-                  call spline_1d_regular(sZ(:, ist, isp, :, i_theta, i_phi), ns_s, hs)
-                  call spline_1d_regular(slam(:, ist, isp, :, i_theta, i_phi), ns_s, hs)
+                  call spline_1d_regular(sR(isp, ist, :, :, i_theta, i_phi), ns_s, hs)
+                  call spline_1d_regular(sZ(isp, ist, :, :, i_theta, i_phi), ns_s, hs)
+                  call spline_1d_regular(slam(isp, ist, :, :, i_theta, i_phi), ns_s, hs)
                end do
             end do
          end do
@@ -473,209 +475,171 @@ contains
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
-   subroutine normalize_coordinates(s, theta, varphi, ds, is, dtheta, i_theta, dphi, i_phi)
-      use new_vmec_stuff_mod, only: n_theta, n_phi, h_theta, h_phi, nper
-      use vector_potentail_mod, only: ns, hs
-
-      real(dp), parameter :: twopi = 2.d0*3.14159265358979d0
-
-      real(dp), intent(in) :: s, theta, varphi
-      real(dp), intent(out) :: ds, dtheta, dphi
-      integer, intent(out) :: is, i_theta, i_phi
-
-      ds = s/hs
-      is = max(0, min(ns - 1, int(ds)))
-      ds = (ds - dble(is))*hs
-      is = is + 1
-
-      dtheta = modulo(theta, twopi)/h_theta
-      i_theta = max(0, min(n_theta - 1, int(dtheta)))
-      dtheta = (dtheta - dble(i_theta))*h_theta
-      i_theta = i_theta + 1
-
-      dphi = modulo(varphi, twopi/dble(nper))/h_phi
-      i_phi = max(0, min(n_phi - 1, int(dphi)))
-      dphi = (dphi - dble(i_phi))*h_phi
-      i_phi = i_phi + 1
-
-   end subroutine normalize_coordinates
-
-!ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-
-   subroutine interpolate_vector_potential(s, ds, is, A_phi, A_theta, dA_phi_ds, dA_theta_ds)
-      use vector_potentail_mod, only: torflux, sA_phi
+   subroutine evaluate_vector_potential(s, A_phi, A_theta, dA_phi_ds, dA_theta_ds)
+      use vector_potentail_mod, only: ns, hs, torflux, sA_phi
       use new_vmec_stuff_mod, only: ns_A
 
-      real(dp), intent(in) :: s, ds
-      integer, intent(in) :: is
+      real(dp), intent(in) :: s
       real(dp), intent(out) :: A_phi, A_theta, dA_phi_ds, dA_theta_ds
-      integer :: k
+      integer :: is, k
+      real(dp) :: ds
+
+      if (.not. allocated(sA_phi)) call spline_vmec_data
 
       A_theta = torflux*s
       dA_theta_ds = torflux
 
-      if (.not. allocated(sA_phi)) call spline_vmec_data
+      is = max(0, min(ns - 1, int(s/hs))) + 1
+      ds = s - real(is - 1, dp)*hs
       A_phi = sA_phi(ns_A + 1, is)
-      dA_phi_ds = 0.d0
-
+      dA_phi_ds = 0.0_dp
       do k = ns_A, 1, -1
+         dA_phi_ds = A_phi + ds*dA_phi_ds
          A_phi = sA_phi(k, is) + ds*A_phi
-         dA_phi_ds = sA_phi(k + 1, is)*dble(k) + ds*dA_phi_ds
       end do
-
-   end subroutine interpolate_vector_potential
-
-!ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-
-   subroutine get_spline_coefficients_3d(is, i_theta, i_phi, stp_R, stp_Z, stp_lam, &
-                                         dstp_R_ds, dstp_Z_ds, dstp_lam_ds)
-      use new_vmec_stuff_mod, only: sR, sZ, slam, ns_s, ns_tp
-
-      integer, intent(in) :: is, i_theta, i_phi
-      real(dp), dimension(:, :), intent(out) :: stp_R, stp_Z, stp_lam
-      real(dp), dimension(:, :), intent(out) :: dstp_R_ds, dstp_Z_ds, dstp_lam_ds
-      integer :: nstp
-
-      nstp = ns_tp + 1
-
-      stp_R(1:nstp, 1:nstp) = sR(ns_s + 1, :, :, is, i_theta, i_phi)
-      dstp_R_ds(1:nstp, 1:nstp) = 0.d0
-      stp_Z(1:nstp, 1:nstp) = sZ(ns_s + 1, :, :, is, i_theta, i_phi)
-      dstp_Z_ds(1:nstp, 1:nstp) = 0.d0
-      stp_lam(1:nstp, 1:nstp) = slam(ns_s + 1, :, :, is, i_theta, i_phi)
-      dstp_lam_ds(1:nstp, 1:nstp) = 0.d0
-
-   end subroutine get_spline_coefficients_3d
+   end subroutine evaluate_vector_potential
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
-   subroutine interpolate_s_direction(ds, is, i_theta, i_phi, stp_R, stp_Z, stp_lam, &
-                                      dstp_R_ds, dstp_Z_ds, dstp_lam_ds)
-      use new_vmec_stuff_mod, only: sR, sZ, slam, ns_s, ns_tp
+   subroutine locate_map_cell(s, theta, varphi, order, is, i_theta, i_phi, &
+                              powers_rho, powers_theta, powers_phi)
+      !> Cell of the splines of R, Z and lambda and the powers of the distances from its
+      !> corner. powers(k, d) is the d-th derivative of x**(k - 1).
+      use vector_potentail_mod, only: ns, hs
+      use new_vmec_stuff_mod, only: n_theta, n_phi, h_theta, h_phi, nper
 
-      real(dp), intent(in) :: ds
-      integer, intent(in) :: is, i_theta, i_phi
-      real(dp), dimension(:, :), intent(inout) :: stp_R, stp_Z, stp_lam
-      real(dp), dimension(:, :), intent(inout) :: dstp_R_ds, dstp_Z_ds, dstp_lam_ds
-      integer :: k, nstp, it, ip
-      real(dp) :: ks
+      real(dp), intent(in) :: s, theta, varphi
+      integer, intent(in) :: order
+      integer, intent(out) :: is, i_theta, i_phi
+      real(dp), intent(out) :: powers_rho(N_MAX, 0:order)
+      real(dp), intent(out) :: powers_theta(N_MAX, 0:order)
+      real(dp), intent(out) :: powers_phi(N_MAX, 0:order)
 
-      nstp = ns_tp + 1
+      real(dp), parameter :: TWOPI = 2.0_dp*3.14159265358979_dp
 
-      do k = ns_s, 1, -1
-         ks = real(k, dp)
-         do ip = 1, nstp
-            do it = 1, nstp
-               stp_R(it, ip) = sR(k, it, ip, is, i_theta, i_phi) + &
-                               ds*stp_R(it, ip)
-               dstp_R_ds(it, ip) = sR(k + 1, it, ip, is, i_theta, i_phi)*ks + &
-                                   ds*dstp_R_ds(it, ip)
-               stp_Z(it, ip) = sZ(k, it, ip, is, i_theta, i_phi) + &
-                               ds*stp_Z(it, ip)
-               dstp_Z_ds(it, ip) = sZ(k + 1, it, ip, is, i_theta, i_phi)*ks + &
-                                   ds*dstp_Z_ds(it, ip)
-               stp_lam(it, ip) = slam(k, it, ip, is, i_theta, i_phi) + &
-                                 ds*stp_lam(it, ip)
-               dstp_lam_ds(it, ip) = slam(k + 1, it, ip, is, i_theta, i_phi)*ks + &
-                                     ds*dstp_lam_ds(it, ip)
+      call locate(sqrt(s), hs, ns - 1, is, powers_rho)
+      call locate(modulo(theta, TWOPI), h_theta, n_theta, i_theta, powers_theta)
+      call locate(modulo(varphi, TWOPI/real(nper, dp)), h_phi, n_phi, i_phi, &
+                  powers_phi)
+
+   contains
+
+      pure subroutine locate(x, step, n, i, powers)
+         real(dp), intent(in) :: x, step
+         integer, intent(in) :: n
+         integer, intent(out) :: i
+         real(dp), intent(out) :: powers(N_MAX, 0:order)
+
+         real(dp) :: cells
+
+         cells = x/step
+         i = max(0, min(n - 1, int(cells)))
+         call monomials((cells - real(i, dp))*step, order, powers)
+         i = i + 1
+      end subroutine locate
+   end subroutine locate_map_cell
+
+   pure subroutine monomials(x, order, powers)
+      real(dp), intent(in) :: x
+      integer, intent(in) :: order
+      real(dp), intent(out) :: powers(N_MAX, 0:order)
+
+      integer :: k, d
+
+      powers(1, 0) = 1.0_dp
+      do k = 2, N_MAX
+         powers(k, 0) = powers(k - 1, 0)*x
+      end do
+      do d = 1, order
+         powers(1, d) = 0.0_dp
+         do k = 2, N_MAX
+            powers(k, d) = real(k - 1, dp)*powers(k - 1, d - 1)
+         end do
+      end do
+   end subroutine monomials
+
+   subroutine evaluate_cell(order, coef, powers_rho, powers_theta, powers_phi, jet)
+      !> Value and derivatives up to total order `order` of one spline. jet(a, b, c) is
+      !> d**(a + b + c)/(drho**a dtheta**b dphi**c).
+      use new_vmec_stuff_mod, only: ns_s, ns_tp
+
+      integer, intent(in) :: order
+      real(dp), contiguous, intent(in) :: coef(:, :, :)
+      real(dp), intent(in) :: powers_rho(N_MAX, 0:order)
+      real(dp), intent(in) :: powers_theta(N_MAX, 0:order)
+      real(dp), intent(in) :: powers_phi(N_MAX, 0:order)
+      real(dp), intent(out) :: jet(0:order, 0:order, 0:order)
+
+      if (order == 1 .and. ns_tp == 5 .and. ns_s == 5) then
+         call contract_quintic(coef, powers_rho, powers_theta, powers_phi, jet)
+      else
+         call contract_cell(order, ns_tp + 1, ns_s + 1, coef, powers_rho, &
+                            powers_theta, powers_phi, jet)
+      end if
+   end subroutine evaluate_cell
+
+   pure subroutine contract_quintic(c, r, t, p, jet)
+      !> contract_cell for first derivatives and the default spline order. The extents
+      !> and the number of terms are fixed, which lets the compiler vectorize.
+      real(dp), intent(in) :: c(36, 6), r(6, 0:1), t(6, 0:1), p(6, 0:1)
+      real(dp), intent(out) :: jet(0:1, 0:1, 0:1)
+
+      real(dp) :: plane(6, 6), slope(6, 6), line(6), line_r(6), line_t(6)
+      integer :: k
+
+      do concurrent(k=0:5)
+         plane(:, k + 1) = c(6*k + 1:6*k + 6, 1) &
+                           + c(6*k + 1:6*k + 6, 2)*r(2, 0) &
+                           + c(6*k + 1:6*k + 6, 3)*r(3, 0) &
+                           + c(6*k + 1:6*k + 6, 4)*r(4, 0) &
+                           + c(6*k + 1:6*k + 6, 5)*r(5, 0) &
+                           + c(6*k + 1:6*k + 6, 6)*r(6, 0)
+         slope(:, k + 1) = c(6*k + 1:6*k + 6, 2) &
+                           + c(6*k + 1:6*k + 6, 3)*r(3, 1) &
+                           + c(6*k + 1:6*k + 6, 4)*r(4, 1) &
+                           + c(6*k + 1:6*k + 6, 5)*r(5, 1) &
+                           + c(6*k + 1:6*k + 6, 6)*r(6, 1)
+      end do
+      line = plane(:, 1) + plane(:, 2)*t(2, 0) + plane(:, 3)*t(3, 0) &
+             + plane(:, 4)*t(4, 0) + plane(:, 5)*t(5, 0) + plane(:, 6)*t(6, 0)
+      line_r = slope(:, 1) + slope(:, 2)*t(2, 0) + slope(:, 3)*t(3, 0) &
+               + slope(:, 4)*t(4, 0) + slope(:, 5)*t(5, 0) + slope(:, 6)*t(6, 0)
+      line_t = plane(:, 2) + plane(:, 3)*t(3, 1) + plane(:, 4)*t(4, 1) &
+               + plane(:, 5)*t(5, 1) + plane(:, 6)*t(6, 1)
+      jet(0, 0, 0) = sum(line*p(:, 0))
+      jet(0, 0, 1) = sum(line*p(:, 1))
+      jet(1, 0, 0) = sum(line_r*p(:, 0))
+      jet(0, 1, 0) = sum(line_t*p(:, 0))
+   end subroutine contract_quintic
+
+   pure subroutine contract_cell(order, n, n_rho, coef, powers_rho, powers_theta, &
+                                 powers_phi, jet)
+      integer, intent(in) :: order, n, n_rho
+      real(dp), intent(in) :: coef(n, n, n_rho)
+      real(dp), intent(in) :: powers_rho(N_MAX, 0:order)
+      real(dp), intent(in) :: powers_theta(N_MAX, 0:order)
+      real(dp), intent(in) :: powers_phi(N_MAX, 0:order)
+      real(dp), intent(out) :: jet(0:order, 0:order, 0:order)
+
+      real(dp) :: plane(n, n), line(n)
+      integer :: a, b, c, k
+
+      do a = 0, order
+         plane = coef(:, :, a + 1)*powers_rho(a + 1, a)
+         do k = a + 2, n_rho
+            plane = plane + coef(:, :, k)*powers_rho(k, a)
+         end do
+         do b = 0, order - a
+            line = plane(:, b + 1)*powers_theta(b + 1, b)
+            do k = b + 2, n
+               line = line + plane(:, k)*powers_theta(k, b)
+            end do
+            do c = 0, order - a - b
+               jet(a, b, c) = sum(line*powers_phi(1:n, c))
             end do
          end do
       end do
-
-   end subroutine interpolate_s_direction
-
-!ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-
-   subroutine interpolate_theta_direction(dtheta, stp_R, stp_Z, stp_lam, dstp_R_ds, dstp_Z_ds, dstp_lam_ds, &
-                                          sp_R, sp_Z, sp_lam, dsp_R_ds, dsp_Z_ds, dsp_lam_ds, &
-                                          dsp_R_dt, dsp_Z_dt, dsp_lam_dt)
-      use new_vmec_stuff_mod, only: ns_tp
-
-      real(dp), intent(in) :: dtheta
-      real(dp), dimension(:, :), intent(in) :: stp_R, stp_Z, stp_lam
-      real(dp), dimension(:, :), intent(in) :: dstp_R_ds, dstp_Z_ds, dstp_lam_ds
-      real(dp), dimension(:), intent(out) :: sp_R, sp_Z, sp_lam
-      real(dp), dimension(:), intent(out) :: dsp_R_ds, dsp_Z_ds, dsp_lam_ds
-      real(dp), dimension(:), intent(out) :: dsp_R_dt, dsp_Z_dt, dsp_lam_dt
-      integer :: k, nstp
-
-      nstp = ns_tp + 1
-
-      sp_R(1:nstp) = stp_R(nstp, 1:nstp)
-      dsp_R_ds(1:nstp) = dstp_R_ds(nstp, 1:nstp)
-      dsp_R_dt(1:nstp) = 0.d0
-      sp_Z(1:nstp) = stp_Z(nstp, 1:nstp)
-      dsp_Z_ds(1:nstp) = dstp_Z_ds(nstp, 1:nstp)
-      dsp_Z_dt(1:nstp) = 0.d0
-      sp_lam(1:nstp) = stp_lam(nstp, 1:nstp)
-      dsp_lam_ds(1:nstp) = dstp_lam_ds(nstp, 1:nstp)
-      dsp_lam_dt(1:nstp) = 0.d0
-
-      do k = ns_tp, 1, -1
-         sp_R(1:nstp) = stp_R(k, 1:nstp) + dtheta*sp_R(1:nstp)
-         dsp_R_ds(1:nstp) = dstp_R_ds(k, 1:nstp) + dtheta*dsp_R_ds(1:nstp)
-         dsp_R_dt(1:nstp) = stp_R(k + 1, 1:nstp)*dble(k) + dtheta*dsp_R_dt(1:nstp)
-
-         sp_Z(1:nstp) = stp_Z(k, 1:nstp) + dtheta*sp_Z(1:nstp)
-         dsp_Z_ds(1:nstp) = dstp_Z_ds(k, 1:nstp) + dtheta*dsp_Z_ds(1:nstp)
-         dsp_Z_dt(1:nstp) = stp_Z(k + 1, 1:nstp)*dble(k) + dtheta*dsp_Z_dt(1:nstp)
-
-         sp_lam(1:nstp) = stp_lam(k, 1:nstp) + dtheta*sp_lam(1:nstp)
-         dsp_lam_ds(1:nstp) = dstp_lam_ds(k, 1:nstp) + dtheta*dsp_lam_ds(1:nstp)
-         dsp_lam_dt(1:nstp) = stp_lam(k + 1, 1:nstp)*dble(k) + dtheta*dsp_lam_dt(1:nstp)
-      end do
-
-   end subroutine interpolate_theta_direction
-
-!ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-
-   subroutine interpolate_phi_direction(dphi, sp_R, sp_Z, sp_lam, dsp_R_ds, dsp_Z_ds, dsp_lam_ds, &
-                                        dsp_R_dt, dsp_Z_dt, dsp_lam_dt, &
-                                        R, Z, alam, dR_ds, dZ_ds, dl_ds, dR_dt, dZ_dt, dl_dt, &
-                                        dR_dp, dZ_dp, dl_dp)
-      use new_vmec_stuff_mod, only: ns_tp
-
-      real(dp), intent(in) :: dphi
-      real(dp), dimension(:), intent(in) :: sp_R, sp_Z, sp_lam
-      real(dp), dimension(:), intent(in) :: dsp_R_ds, dsp_Z_ds, dsp_lam_ds
-      real(dp), dimension(:), intent(in) :: dsp_R_dt, dsp_Z_dt, dsp_lam_dt
-      real(dp), intent(out) :: R, Z, alam, dR_ds, dZ_ds, dl_ds
-      real(dp), intent(out) :: dR_dt, dZ_dt, dl_dt, dR_dp, dZ_dp, dl_dp
-      integer :: k, nstp
-
-      nstp = ns_tp + 1
-
-      R = sp_R(nstp)
-      dR_ds = dsp_R_ds(nstp)
-      dR_dt = dsp_R_dt(nstp)
-      dR_dp = 0.d0
-      Z = sp_Z(nstp)
-      dZ_ds = dsp_Z_ds(nstp)
-      dZ_dt = dsp_Z_dt(nstp)
-      dZ_dp = 0.d0
-      alam = sp_lam(nstp)
-      dl_ds = dsp_lam_ds(nstp)
-      dl_dt = dsp_lam_dt(nstp)
-      dl_dp = 0.d0
-
-      do k = ns_tp, 1, -1
-         R = sp_R(k) + dphi*R
-         dR_ds = dsp_R_ds(k) + dphi*dR_ds
-         dR_dt = dsp_R_dt(k) + dphi*dR_dt
-         dR_dp = sp_R(k + 1)*dble(k) + dphi*dR_dp
-
-         Z = sp_Z(k) + dphi*Z
-         dZ_ds = dsp_Z_ds(k) + dphi*dZ_ds
-         dZ_dt = dsp_Z_dt(k) + dphi*dZ_dt
-         dZ_dp = sp_Z(k + 1)*dble(k) + dphi*dZ_dp
-
-         alam = sp_lam(k) + dphi*alam
-         dl_ds = dsp_lam_ds(k) + dphi*dl_ds
-         dl_dt = dsp_lam_dt(k) + dphi*dl_dt
-         dl_dp = sp_lam(k + 1)*dble(k) + dphi*dl_dp
-      end do
-
-   end subroutine interpolate_phi_direction
+   end subroutine contract_cell
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
@@ -711,48 +675,41 @@ contains
                                    R, Z, alam, dR_drho, dR_dt, dR_dp, dZ_drho, dZ_dt, dZ_dp, dl_drho, dl_dt, dl_dp)
       !> splint_vmec_data with derivatives of R, Z and lambda by rho = sqrt(s) instead of
       !> s, which are finite on the axis.
-      use vector_potentail_mod, only: ns, hs
+      use new_vmec_stuff_mod, only: sR, sZ, slam
 
       real(dp), intent(in) :: s, theta, varphi
       real(dp), intent(out) :: A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota
       real(dp), intent(out) :: R, Z, alam, dR_drho, dR_dt, dR_dp, dZ_drho, dZ_dt, dZ_dp
       real(dp), intent(out) :: dl_drho, dl_dt, dl_dp
 
-      integer, parameter :: ns_max = 6
-      integer :: is, i_theta, i_phi, is_rho
-      real(dp) :: ds, dtheta, dphi, ds_rho, rho_tor
-      real(dp), dimension(ns_max) :: sp_R, sp_Z, sp_lam
-      real(dp), dimension(ns_max) :: dsp_R_ds, dsp_Z_ds, dsp_lam_ds
-      real(dp), dimension(ns_max) :: dsp_R_dt, dsp_Z_dt, dsp_lam_dt
-      real(dp), dimension(ns_max, ns_max) :: stp_R, stp_Z, stp_lam
-      real(dp), dimension(ns_max, ns_max) :: dstp_R_ds, dstp_Z_ds, dstp_lam_ds
+      integer :: is, i_theta, i_phi
+      real(dp), dimension(N_MAX, 0:1) :: powers_rho, powers_theta, powers_phi
+      real(dp), dimension(0:1, 0:1, 0:1) :: jet_R, jet_Z, jet_l
 
-      call normalize_coordinates(s, theta, varphi, ds, is, dtheta, i_theta, dphi, i_phi)
-      call interpolate_vector_potential(s, ds, is, A_phi, A_theta, dA_phi_ds, dA_theta_ds)
-
+      call evaluate_vector_potential(s, A_phi, A_theta, dA_phi_ds, dA_theta_ds)
       aiota = -dA_phi_ds/dA_theta_ds
-      rho_tor = sqrt(s)
-      ds_rho = rho_tor/hs
-      is_rho = max(0, min(ns - 2, int(ds_rho)))
-      ds_rho = (ds_rho - dble(is_rho))*hs
-      is_rho = is_rho + 1
 
-      call get_spline_coefficients_3d(is_rho, i_theta, i_phi, stp_R, stp_Z, stp_lam, &
-                                      dstp_R_ds, dstp_Z_ds, dstp_lam_ds)
+      call locate_map_cell(s, theta, varphi, 1, is, i_theta, i_phi, powers_rho, &
+                           powers_theta, powers_phi)
+      call evaluate_cell(1, sR(:, :, :, is, i_theta, i_phi), powers_rho, &
+                         powers_theta, powers_phi, jet_R)
+      call evaluate_cell(1, sZ(:, :, :, is, i_theta, i_phi), powers_rho, &
+                         powers_theta, powers_phi, jet_Z)
+      call evaluate_cell(1, slam(:, :, :, is, i_theta, i_phi), powers_rho, &
+                         powers_theta, powers_phi, jet_l)
 
-      call interpolate_s_direction(ds_rho, is_rho, i_theta, i_phi, stp_R, stp_Z, stp_lam, &
-                                   dstp_R_ds, dstp_Z_ds, dstp_lam_ds)
-
-      call interpolate_theta_direction(dtheta, stp_R, stp_Z, stp_lam, &
-                                       dstp_R_ds, dstp_Z_ds, dstp_lam_ds, &
-                                       sp_R, sp_Z, sp_lam, dsp_R_ds, dsp_Z_ds, dsp_lam_ds, &
-                                       dsp_R_dt, dsp_Z_dt, dsp_lam_dt)
-
-      call interpolate_phi_direction(dphi, sp_R, sp_Z, sp_lam, &
-                                     dsp_R_ds, dsp_Z_ds, dsp_lam_ds, &
-                                     dsp_R_dt, dsp_Z_dt, dsp_lam_dt, &
-                                     R, Z, alam, dR_drho, dZ_drho, dl_drho, &
-                                     dR_dt, dZ_dt, dl_dt, dR_dp, dZ_dp, dl_dp)
+      R = jet_R(0, 0, 0)
+      dR_drho = jet_R(1, 0, 0)
+      dR_dt = jet_R(0, 1, 0)
+      dR_dp = jet_R(0, 0, 1)
+      Z = jet_Z(0, 0, 0)
+      dZ_drho = jet_Z(1, 0, 0)
+      dZ_dt = jet_Z(0, 1, 0)
+      dZ_dp = jet_Z(0, 0, 1)
+      alam = jet_l(0, 0, 0)
+      dl_drho = jet_l(1, 0, 0)
+      dl_dt = jet_l(0, 1, 0)
+      dl_dp = jet_l(0, 0, 1)
 
    end subroutine splint_vmec_data_rho
 
@@ -768,8 +725,7 @@ contains
       !>
       !> The 3D splines are stored in rho_tor = sqrt(s); first and second
       !> s-derivatives apply the chain rule for that substitution.
-      use vector_potentail_mod, only: ns, hs
-      use new_vmec_stuff_mod, only: sR, sZ, slam, ns_s, ns_tp
+      use new_vmec_stuff_mod, only: sR, sZ, slam
 
       real(dp), intent(in) :: s, theta, varphi
       real(dp), intent(out) :: A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota
@@ -777,122 +733,40 @@ contains
       real(dp), intent(out) :: dl_ds, dl_dt, dl_dp
       real(dp), intent(out) :: d2R(6), d2Z(6), d2l(6)
 
-      integer :: is, i_theta, i_phi, is_rho
-      integer :: ka, kb, kc, nrho, nt, np
-      real(dp) :: ds, dtheta, dphi, ds_rho, rho_tor
-      real(dp) :: pr, pt, pp, dpr, dpt, dpp, d2pr, d2pt, d2pp, w
-      real(dp) :: fld(3), df(3, 3), d2f(3, 6)
-      real(dp) :: drho, d2rho
+      integer :: is, i_theta, i_phi
+      real(dp), dimension(N_MAX, 0:2) :: powers_rho, powers_theta, powers_phi
 
-      call normalize_coordinates(s, theta, varphi, ds, is, dtheta, i_theta, dphi, i_phi)
-      call interpolate_vector_potential(s, ds, is, A_phi, A_theta, dA_phi_ds, dA_theta_ds)
-
+      call evaluate_vector_potential(s, A_phi, A_theta, dA_phi_ds, dA_theta_ds)
       aiota = -dA_phi_ds/dA_theta_ds
 
-      rho_tor = sqrt(s)
-      ds_rho = rho_tor/hs
-      is_rho = max(0, min(ns - 2, int(ds_rho)))
-      ds_rho = (ds_rho - dble(is_rho))*hs
-      is_rho = is_rho + 1
-
-      nrho = ns_s + 1
-      nt = ns_tp + 1
-      np = ns_tp + 1
-
-      fld = 0.d0
-      df = 0.d0
-      d2f = 0.d0
-
-      do ka = 1, nrho
-         pr = ds_rho**(ka - 1)
-         dpr = 0.d0
-         if (ka >= 2) dpr = dble(ka - 1)*ds_rho**(ka - 2)
-         d2pr = 0.d0
-         if (ka >= 3) d2pr = dble((ka - 1)*(ka - 2))*ds_rho**(ka - 3)
-
-         do kb = 1, nt
-            pt = dtheta**(kb - 1)
-            dpt = 0.d0
-            if (kb >= 2) dpt = dble(kb - 1)*dtheta**(kb - 2)
-            d2pt = 0.d0
-            if (kb >= 3) d2pt = dble((kb - 1)*(kb - 2))*dtheta**(kb - 3)
-
-            do kc = 1, np
-               pp = dphi**(kc - 1)
-               dpp = 0.d0
-               if (kc >= 2) dpp = dble(kc - 1)*dphi**(kc - 2)
-               d2pp = 0.d0
-               if (kc >= 3) d2pp = dble((kc - 1)*(kc - 2))*dphi**(kc - 3)
-
-               call accumulate_map_term(sR(ka, kb, kc, is_rho, i_theta, i_phi), 1)
-               call accumulate_map_term(sZ(ka, kb, kc, is_rho, i_theta, i_phi), 2)
-               call accumulate_map_term(slam(ka, kb, kc, is_rho, i_theta, i_phi), 3)
-            end do
-         end do
-      end do
-
-      R = fld(1)
-      Z = fld(2)
-      alam = fld(3)
-
-      ! Chain rule rho_tor = sqrt(s): d/ds = drho * d/drho with drho = 1/(2 rho).
-      drho = 0.5d0/rho_tor
-      d2rho = -0.25d0/(rho_tor**3)
-
-      dR_dt = df(1, 2)
-      dR_dp = df(1, 3)
-      dZ_dt = df(2, 2)
-      dZ_dp = df(2, 3)
-      dl_dt = df(3, 2)
-      dl_dp = df(3, 3)
-
-      dR_ds = df(1, 1)*drho
-      dZ_ds = df(2, 1)*drho
-      dl_ds = df(3, 1)*drho
-
-      ! d2 order (ss, st, sp, tt, tp, pp).
-      d2R(1) = d2f(1, 1)*drho*drho + df(1, 1)*d2rho
-      d2R(2) = d2f(1, 2)*drho
-      d2R(3) = d2f(1, 3)*drho
-      d2R(4) = d2f(1, 4)
-      d2R(5) = d2f(1, 5)
-      d2R(6) = d2f(1, 6)
-
-      d2Z(1) = d2f(2, 1)*drho*drho + df(2, 1)*d2rho
-      d2Z(2) = d2f(2, 2)*drho
-      d2Z(3) = d2f(2, 3)*drho
-      d2Z(4) = d2f(2, 4)
-      d2Z(5) = d2f(2, 5)
-      d2Z(6) = d2f(2, 6)
-
-      d2l(1) = d2f(3, 1)*drho*drho + df(3, 1)*d2rho
-      d2l(2) = d2f(3, 2)*drho
-      d2l(3) = d2f(3, 3)*drho
-      d2l(4) = d2f(3, 4)
-      d2l(5) = d2f(3, 5)
-      d2l(6) = d2f(3, 6)
+      call locate_map_cell(s, theta, varphi, 2, is, i_theta, i_phi, powers_rho, &
+                           powers_theta, powers_phi)
+      call second_order(sR(:, :, :, is, i_theta, i_phi), R, dR_ds, dR_dt, dR_dp, d2R)
+      call second_order(sZ(:, :, :, is, i_theta, i_phi), Z, dZ_ds, dZ_dt, dZ_dp, d2Z)
+      call second_order(slam(:, :, :, is, i_theta, i_phi), alam, dl_ds, dl_dt, dl_dp, &
+                        d2l)
 
    contains
 
-      subroutine accumulate_map_term(coef, ifld)
-         real(dp), intent(in) :: coef
-         integer, intent(in) :: ifld
+      subroutine second_order(coef, f, f_s, f_t, f_p, d2f)
+         real(dp), contiguous, intent(in) :: coef(:, :, :)
+         real(dp), intent(out) :: f, f_s, f_t, f_p, d2f(6)
 
-         w = coef
-         fld(ifld) = fld(ifld) + w*pr*pt*pp
+         real(dp) :: jet(0:2, 0:2, 0:2), drho, d2rho
 
-         df(ifld, 1) = df(ifld, 1) + w*dpr*pt*pp
-         df(ifld, 2) = df(ifld, 2) + w*pr*dpt*pp
-         df(ifld, 3) = df(ifld, 3) + w*pr*pt*dpp
+         call evaluate_cell(2, coef, powers_rho, powers_theta, powers_phi, jet)
 
-         ! Second derivatives in rho/theta/phi, order (rr, rt, rp, tt, tp, pp).
-         d2f(ifld, 1) = d2f(ifld, 1) + w*d2pr*pt*pp
-         d2f(ifld, 2) = d2f(ifld, 2) + w*dpr*dpt*pp
-         d2f(ifld, 3) = d2f(ifld, 3) + w*dpr*pt*dpp
-         d2f(ifld, 4) = d2f(ifld, 4) + w*pr*d2pt*pp
-         d2f(ifld, 5) = d2f(ifld, 5) + w*pr*dpt*dpp
-         d2f(ifld, 6) = d2f(ifld, 6) + w*pr*pt*d2pp
-      end subroutine accumulate_map_term
+         ! rho = sqrt(s) and its derivatives by s
+         drho = 0.5_dp/sqrt(s)
+         d2rho = -2.0_dp*drho**3
+
+         f = jet(0, 0, 0)
+         f_s = jet(1, 0, 0)*drho
+         f_t = jet(0, 1, 0)
+         f_p = jet(0, 0, 1)
+         d2f = [jet(2, 0, 0)*drho**2 + jet(1, 0, 0)*d2rho, jet(1, 1, 0)*drho, &
+                jet(1, 0, 1)*drho, jet(0, 2, 0), jet(0, 1, 1), jet(0, 0, 2)]
+      end subroutine second_order
 
    end subroutine splint_vmec_data_d2
 
@@ -906,125 +780,47 @@ contains
       !> (boozer_field_metric d2g_B pullback). Same rho_tor = sqrt(s) storage as
       !> splint_vmec_data_d2; the s-direction applies the rho->s chain rule to
       !> third order.
-      use vector_potentail_mod, only: ns, hs
-      use new_vmec_stuff_mod, only: sR, sZ, slam, ns_s, ns_tp
+      use new_vmec_stuff_mod, only: sR, sZ, slam
 
       real(dp), intent(in) :: s, theta, varphi
       real(dp), intent(out) :: d3R(10), d3Z(10), d3l(10)
 
-      integer :: is, i_theta, i_phi, is_rho
-      integer :: ka, kb, kc, nrho, nt, np
-      real(dp) :: ds, dtheta, dphi, ds_rho, rho_tor
-      real(dp) :: pr, pt, pp, dpr, dpt, dpp, d2pr, d2pt, d2pp, d3pr, d3pt, d3pp, w
-      real(dp) :: df(3, 3), d2f(3, 6), d3f(3, 10)
-      real(dp) :: drho, d2rho, d3rho
+      integer :: is, i_theta, i_phi
+      real(dp), dimension(N_MAX, 0:3) :: powers_rho, powers_theta, powers_phi
 
-      call normalize_coordinates(s, theta, varphi, ds, is, dtheta, i_theta, dphi, i_phi)
-
-      rho_tor = sqrt(s)
-      ds_rho = rho_tor/hs
-      is_rho = max(0, min(ns - 2, int(ds_rho)))
-      ds_rho = (ds_rho - dble(is_rho))*hs
-      is_rho = is_rho + 1
-
-      nrho = ns_s + 1
-      nt = ns_tp + 1
-      np = ns_tp + 1
-
-      df = 0.d0
-      d2f = 0.d0
-      d3f = 0.d0
-
-      do ka = 1, nrho
-         pr = ds_rho**(ka - 1)
-         dpr = 0.d0
-         if (ka >= 2) dpr = dble(ka - 1)*ds_rho**(ka - 2)
-         d2pr = 0.d0
-         if (ka >= 3) d2pr = dble((ka - 1)*(ka - 2))*ds_rho**(ka - 3)
-         d3pr = 0.d0
-         if (ka >= 4) d3pr = dble((ka - 1)*(ka - 2)*(ka - 3))*ds_rho**(ka - 4)
-
-         do kb = 1, nt
-            pt = dtheta**(kb - 1)
-            dpt = 0.d0
-            if (kb >= 2) dpt = dble(kb - 1)*dtheta**(kb - 2)
-            d2pt = 0.d0
-            if (kb >= 3) d2pt = dble((kb - 1)*(kb - 2))*dtheta**(kb - 3)
-            d3pt = 0.d0
-            if (kb >= 4) d3pt = dble((kb - 1)*(kb - 2)*(kb - 3))*dtheta**(kb - 4)
-
-            do kc = 1, np
-               pp = dphi**(kc - 1)
-               dpp = 0.d0
-               if (kc >= 2) dpp = dble(kc - 1)*dphi**(kc - 2)
-               d2pp = 0.d0
-               if (kc >= 3) d2pp = dble((kc - 1)*(kc - 2))*dphi**(kc - 3)
-               d3pp = 0.d0
-               if (kc >= 4) d3pp = dble((kc - 1)*(kc - 2)*(kc - 3))*dphi**(kc - 4)
-
-               call accumulate_d3_term(sR(ka, kb, kc, is_rho, i_theta, i_phi), 1)
-               call accumulate_d3_term(sZ(ka, kb, kc, is_rho, i_theta, i_phi), 2)
-               call accumulate_d3_term(slam(ka, kb, kc, is_rho, i_theta, i_phi), 3)
-            end do
-         end do
-      end do
-
-      ! Chain rule rho_tor = sqrt(s): drho = 1/(2 rho), d2rho = -1/(4 rho^3),
-      ! d3rho = 3/(8 rho^5).
-      drho = 0.5d0/rho_tor
-      d2rho = -0.25d0/(rho_tor**3)
-      d3rho = 0.375d0/(rho_tor**5)
-
-      call chain_d3(df(1, :), d2f(1, :), d3f(1, :), d3R)
-      call chain_d3(df(2, :), d2f(2, :), d3f(2, :), d3Z)
-      call chain_d3(df(3, :), d2f(3, :), d3f(3, :), d3l)
+      call locate_map_cell(s, theta, varphi, 3, is, i_theta, i_phi, powers_rho, &
+                           powers_theta, powers_phi)
+      d3R = third_order(sR(:, :, :, is, i_theta, i_phi))
+      d3Z = third_order(sZ(:, :, :, is, i_theta, i_phi))
+      d3l = third_order(slam(:, :, :, is, i_theta, i_phi))
 
    contains
 
-      subroutine accumulate_d3_term(coef, ifld)
-         real(dp), intent(in) :: coef
-         integer, intent(in) :: ifld
+      function third_order(coef) result(d3f)
+         real(dp), contiguous, intent(in) :: coef(:, :, :)
+         real(dp) :: d3f(10)
 
-         w = coef
-         ! rho first derivative and the rho-involving second derivatives that the
-         ! s-direction chain rule references.
-         df(ifld, 1) = df(ifld, 1) + w*dpr*pt*pp
-         d2f(ifld, 1) = d2f(ifld, 1) + w*d2pr*pt*pp        ! rr
-         d2f(ifld, 2) = d2f(ifld, 2) + w*dpr*dpt*pp        ! rt
-         d2f(ifld, 3) = d2f(ifld, 3) + w*dpr*pt*dpp        ! rp
+         real(dp) :: jet(0:3, 0:3, 0:3), drho, d2rho, d3rho
 
-         ! Third derivatives in rho/theta/phi, order
-         ! (rrr, rrt, rrp, rtt, rtp, rpp, ttt, ttp, tpp, ppp).
-         d3f(ifld, 1) = d3f(ifld, 1) + w*d3pr*pt*pp
-         d3f(ifld, 2) = d3f(ifld, 2) + w*d2pr*dpt*pp
-         d3f(ifld, 3) = d3f(ifld, 3) + w*d2pr*pt*dpp
-         d3f(ifld, 4) = d3f(ifld, 4) + w*dpr*d2pt*pp
-         d3f(ifld, 5) = d3f(ifld, 5) + w*dpr*dpt*dpp
-         d3f(ifld, 6) = d3f(ifld, 6) + w*dpr*pt*d2pp
-         d3f(ifld, 7) = d3f(ifld, 7) + w*pr*d3pt*pp
-         d3f(ifld, 8) = d3f(ifld, 8) + w*pr*d2pt*dpp
-         d3f(ifld, 9) = d3f(ifld, 9) + w*pr*dpt*d2pp
-         d3f(ifld, 10) = d3f(ifld, 10) + w*pr*pt*d3pp
-      end subroutine accumulate_d3_term
+         call evaluate_cell(3, coef, powers_rho, powers_theta, powers_phi, jet)
 
-      subroutine chain_d3(df1, d2f1, d3f1, out)
-         !> Convert rho/theta/phi derivatives to s/theta/phi. df1 holds the rho
-         !> first derivative in slot 1; d2f1 holds (rr, rt, rp) in slots 1..3;
-         !> d3f1 holds the 10 rho-space third derivatives.
-         real(dp), intent(in) :: df1(3), d2f1(6), d3f1(10)
-         real(dp), intent(out) :: out(10)
+         ! rho = sqrt(s) and its derivatives by s
+         drho = 0.5_dp/sqrt(s)
+         d2rho = -2.0_dp*drho**3
+         d3rho = 12.0_dp*drho**5
 
-         out(1) = d3f1(1)*drho**3 + 3.d0*drho*d2rho*d2f1(1) + d3rho*df1(1)  ! sss
-         out(2) = d3f1(2)*drho*drho + d2rho*d2f1(2)                          ! sst
-         out(3) = d3f1(3)*drho*drho + d2rho*d2f1(3)                          ! ssp
-         out(4) = d3f1(4)*drho                                               ! stt
-         out(5) = d3f1(5)*drho                                               ! stp
-         out(6) = d3f1(6)*drho                                               ! spp
-         out(7) = d3f1(7)                                                    ! ttt
-         out(8) = d3f1(8)                                                    ! ttp
-         out(9) = d3f1(9)                                                    ! tpp
-         out(10) = d3f1(10)                                                  ! ppp
-      end subroutine chain_d3
+         d3f(1) = jet(3, 0, 0)*drho**3 + 3.0_dp*drho*d2rho*jet(2, 0, 0) &
+                  + d3rho*jet(1, 0, 0)
+         d3f(2) = jet(2, 1, 0)*drho**2 + d2rho*jet(1, 1, 0)
+         d3f(3) = jet(2, 0, 1)*drho**2 + d2rho*jet(1, 0, 1)
+         d3f(4) = jet(1, 2, 0)*drho
+         d3f(5) = jet(1, 1, 1)*drho
+         d3f(6) = jet(1, 0, 2)*drho
+         d3f(7) = jet(0, 3, 0)
+         d3f(8) = jet(0, 2, 1)
+         d3f(9) = jet(0, 1, 2)
+         d3f(10) = jet(0, 0, 3)
+      end function third_order
 
    end subroutine splint_vmec_data_d3
 
@@ -1293,75 +1089,21 @@ contains
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 
    subroutine splint_lambda(s, theta, varphi, alam, dl_dt)
+      !> Lambda and its derivative by theta.
+      use new_vmec_stuff_mod, only: slam
 
-      use new_vmec_stuff_mod, only: n_theta, n_phi, h_theta, h_phi, slam, nper, ns_s, ns_tp
-      use vector_potentail_mod, only: ns, hs
-
-      real(dp), parameter :: twopi = 2.d0*3.14159265358979d0
-
-      integer :: is, i_theta, i_phi, k
-      real(dp) :: ds, dtheta, dphi
       real(dp) :: s, theta, varphi, alam, dl_dt
 
-      integer, parameter :: ns_max = 6
+      integer :: is, i_theta, i_phi
+      real(dp), dimension(N_MAX, 0:1) :: powers_rho, powers_theta, powers_phi
+      real(dp) :: jet(0:1, 0:1, 0:1)
 
-      integer :: nstp
-
-      real(dp), dimension(ns_max) :: sp_lam
-      real(dp), dimension(ns_max) :: dsp_lam_dt
-      real(dp), dimension(ns_max, ns_max) :: stp_lam
-
-      nstp = ns_tp + 1
-
-      ds = sqrt(s)/hs
-      is = max(0, min(ns - 1, int(ds)))
-      ds = (ds - dble(is))*hs
-      is = is + 1
-
-      dtheta = modulo(theta, twopi)/h_theta
-      i_theta = max(0, min(n_theta - 1, int(dtheta)))
-      dtheta = (dtheta - dble(i_theta))*h_theta
-      i_theta = i_theta + 1
-
-      dphi = modulo(varphi, twopi/dble(nper))/h_phi
-      i_phi = max(0, min(n_phi - 1, int(dphi)))
-      dphi = (dphi - dble(i_phi))*h_phi
-      i_phi = i_phi + 1
-
-      ! Begin interpolation over $s$
-
-      stp_lam(1:nstp, 1:nstp) = slam(ns_s + 1, :, :, is, i_theta, i_phi)
-
-      do k = ns_s, 1, -1
-         stp_lam(1:nstp, 1:nstp) = slam(k, :, :, is, i_theta, i_phi) + ds*stp_lam(1:nstp, 1:nstp)
-      end do
-
-      ! End interpolation over $s$
-      !----------------------------
-
-      ! Begin interpolation over $\theta$
-
-      sp_lam(1:nstp) = stp_lam(nstp, 1:nstp)
-      dsp_lam_dt(1:nstp) = 0.d0
-
-      do k = ns_tp, 1, -1
-         sp_lam(1:nstp) = stp_lam(k, 1:nstp) + dtheta*sp_lam(1:nstp)
-         dsp_lam_dt(1:nstp) = stp_lam(k + 1, 1:nstp)*dble(k) + dtheta*dsp_lam_dt(1:nstp)
-      end do
-
-      ! End interpolation over $\theta$
-      !--------------------------------
-
-      ! Begin interpolation over $\varphi$
-
-      alam = sp_lam(nstp)
-      dl_dt = dsp_lam_dt(nstp)
-
-      do k = ns_tp, 1, -1
-         alam = sp_lam(k) + dphi*alam
-         dl_dt = dsp_lam_dt(k) + dphi*dl_dt
-      end do
-
+      call locate_map_cell(s, theta, varphi, 1, is, i_theta, i_phi, powers_rho, &
+                           powers_theta, powers_phi)
+      call evaluate_cell(1, slam(:, :, :, is, i_theta, i_phi), powers_rho, &
+                         powers_theta, powers_phi, jet)
+      alam = jet(0, 0, 0)
+      dl_dt = jet(0, 1, 0)
    end subroutine splint_lambda
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
