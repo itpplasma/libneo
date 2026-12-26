@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Regenerate Nix dependency pins from fpm.toml, or check their consistency.
 
-fpm.toml pins Fortio, Fortnum and FortFEM. FortSparse follows the revision
-that FortFEM's CMake build fetches at its pinned commit.
+fpm.toml pins Fortio, FortStd, Fortnum and FortFEM. Their own dependencies
+follow the revisions that their CMake builds fetch at the pinned commits.
 """
 
 import argparse
@@ -12,8 +12,8 @@ import re
 import subprocess
 import tomllib
 
-DIRECT = ("fortio", "fortnum", "fortfem")
-TRANSITIVE = ("fortsparse",)
+DIRECT = ("fortio", "fortstd", "fortnum", "fortfem")
+TRANSITIVE = {"fortzip": "fortio", "fortrt": "fortstd", "fortsparse": "fortfem"}
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--check", action="store_true")
@@ -31,23 +31,20 @@ def nix_input_revision(name, source):
     return match[0]
 
 
-def fortfem_cmake_pins(revision):
+def cmake_pin(name, parent, revision):
     prefetch = subprocess.run(
         ["nix", "flake", "prefetch", "--json",
-         f"github:lazy-fortran/fortfem/{revision}"],
+         f"github:lazy-fortran/{parent}/{revision}"],
         check=True, capture_output=True, text=True,
     )
     cmake = Path(json.loads(prefetch.stdout)["storePath"]) / "CMakeLists.txt"
     source = cmake.read_text()
-    pins = {}
-    for name in TRANSITIVE:
-        match = re.search(
-            rf"FetchContent_Declare\({name}\s+GIT_REPOSITORY\s+\S+\s+"
-            rf"GIT_TAG\s+([0-9a-f]{{40}})", source)
-        if match is None:
-            raise SystemExit(f"{name}: no pinned GIT_TAG in FortFEM's CMakeLists.txt")
-        pins[name] = match.group(1)
-    return pins
+    match = re.search(
+        rf"FetchContent_Declare\({name}\s+GIT_REPOSITORY\s+\S+\s+"
+        rf"GIT_TAG\s+([0-9a-f]{{40}})", source)
+    if match is None:
+        raise SystemExit(f"{name}: no pinned GIT_TAG in CMakeLists.txt of {parent}")
+    return match.group(1)
 
 
 expected = {}
@@ -56,11 +53,11 @@ for name in DIRECT:
     if not re.fullmatch(r"[0-9a-f]{40}", revision):
         raise SystemExit(f"{name}: expected an exact commit in fpm.toml")
     expected[name] = revision
-if args.check:
-    for name in TRANSITIVE:
+for name, parent in TRANSITIVE.items():
+    if args.check:
         expected[name] = nix_input_revision(name, text)
-else:
-    expected.update(fortfem_cmake_pins(expected["fortfem"]))
+    else:
+        expected[name] = cmake_pin(name, parent, expected[parent])
 
 updated = text
 for name, revision in expected.items():
@@ -83,4 +80,4 @@ for name, revision in expected.items():
     for kind in ("original", "locked"):
         if node[kind]["rev"] != revision:
             raise SystemExit(f"{name}: Nix {kind} revision differs from the pins")
-print("Fortio, Fortnum and FortFEM pins agree across the build entrypoints.")
+print("Fortio, FortStd, Fortnum and FortFEM pins agree across the build entrypoints.")

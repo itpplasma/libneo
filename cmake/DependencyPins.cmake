@@ -2,8 +2,8 @@
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_LIST_DIR}/../fpm.toml")
 file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../fpm.toml" _libneo_dependencies
-    REGEX "^(fortio|fortnum|fortfem) = ")
-foreach(_libneo_dependency IN ITEMS fortio fortnum fortfem)
+    REGEX "^(fortio|fortstd|fortnum|fortfem) = ")
+foreach(_libneo_dependency IN ITEMS fortio fortstd fortnum fortfem)
     set(_libneo_found OFF)
     foreach(_libneo_line IN LISTS _libneo_dependencies)
         if(_libneo_line MATCHES "^${_libneo_dependency} = ")
@@ -23,3 +23,10 @@ foreach(_libneo_dependency IN ITEMS fortio fortnum fortfem)
         message(FATAL_ERROR "Missing ${_libneo_dependency} revision in fpm.toml")
     endif()
 endforeach()
+
+# Fortio adds FortStd with compile options of its own. The first declaration
+# wins, so this revision replaces the one in Fortio.
+include(FetchContent)
+FetchContent_Declare(fortstd
+    GIT_REPOSITORY https://github.com/lazy-fortran/fortstd.git
+    GIT_TAG ${LIBNEO_FORTSTD_REF})
