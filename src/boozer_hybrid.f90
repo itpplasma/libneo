@@ -827,10 +827,34 @@ contains
         if (present(with_spectrum)) then
             if (.not. with_spectrum) return
         end if
+        call check_quadrature(h, sv)
         allocate (sv%spec(NSPEC, h%mnboz))
         call project(h, sv, reshape([sv%dj*sv%f(1, :), sv%dj*sv%nu, sv%dj*sv%f(4, :)], &
                                     [npt, 3]), sv%spec)
     end subroutine hybrid_surface
+
+    !> Warns if the quadrature aliases the Boozer spectrum. The phase m theta_B - n N phi_B
+    !> turns fastest where the slope of the angle map is largest. |B| has the right spectrum
+    !> with 1.4 nodes per turn there, and is wrong by its own size with 0.9.
+    subroutine check_quadrature(h, sv)
+        type(boozer_hybrid_t), intent(in) :: h
+        type(hybrid_surface_t), intent(in) :: sv
+        real(dp), parameter :: NODES = 1.4_dp
+        real(dp), allocatable :: m_turns(:), n_turns(:)
+        integer :: nt, np
+
+        allocate (m_turns(size(sv%nut)), n_turns(size(sv%nut)))
+        m_turns = real(h%mboz - 1, dp)*abs(1.0_dp + sv%x(8, :) + sv%iota*sv%nut)
+        n_turns = real(h%nboz*h%nfp, dp)*abs(sv%nut)
+        nt = ceiling(NODES*maxval(m_turns + n_turns))
+        m_turns = real(h%mboz - 1, dp)*abs(sv%x(9, :) + sv%iota*sv%nup)/real(h%nfp, dp)
+        n_turns = real(h%nboz, dp)*abs(1.0_dp + sv%nup)
+        np = ceiling(NODES*maxval(m_turns + n_turns))
+        if (nt <= h%nt .and. (np <= h%np .or. h%axisym)) return
+        write (error_unit, '(a, f7.4, 2(a, i0))') &
+            'WARNING: the Boozer spectrum at s = ', sv%s, &
+            ' is wrong. The quadrature needs n_theta >= ', nt, ' and n_phi >= ', np
+    end subroutine check_quadrature
 
     !> Covariant-route values on the grid theta x phi of Boozer angles. The rows are
     !> |B|, |grad s|, B_s, theta_B-theta and phi_B-phi, in SI. The angle map is inverted
