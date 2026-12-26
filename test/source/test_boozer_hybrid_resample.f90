@@ -15,6 +15,7 @@ program test_boozer_hybrid_resample
     failures = 0
     call check_nodes('wout.nc', 0.5_dp)
     call check_nodes('wout_li383.nc', 0.3_dp)
+    call check_steep_map
     if (failures /= 0) error stop 'test_boozer_hybrid_resample FAILED'
     print '(a)', 'test_boozer_hybrid_resample: all checks passed'
 
@@ -51,6 +52,37 @@ contains
             failures = failures + 1
         end if
     end subroutine check_nodes
+
+    !> A steep angle map, as at the tips of strongly shaped stellarators. The values at the
+    !> Boozer angles of a source node are those of the node. A spectrum of |B| cut at the
+    !> 6th mode of the source, or aliased by its quadrature grid, misses them.
+    subroutine check_steep_map
+        real(dp), parameter :: SMALLEST = 0.15_dp, STEEP_TOL = 1.0e-6_dp
+        type(boozer_hybrid_t) :: h
+        type(hybrid_surface_t) :: sv
+        real(dp) :: values(5, 1, 1), shifts(2, 1, 1), error(3)
+        integer :: p
+
+        call boozer_hybrid_init(h, 'wout_li383.nc', 8, 6, n_theta=16*10 + 8, &
+                                n_phi=16*6 + 8)
+        call hybrid_surface(h, 0.9_dp, sv, with_spectrum=.false.)
+        h%lmns = h%lmns*(SMALLEST - 1.0_dp)/minval(sv%x(8, :))
+        call hybrid_surface(h, 0.9_dp, sv, with_spectrum=.false.)
+        print '(a, 3f8.3)', 'steep map: 1 + lambda_theta, smallest and largest Jacobian', &
+            1.0_dp + minval(sv%x(8, :)), minval(sv%dj), maxval(sv%dj)
+        error = 0.0_dp
+        do p = 1, size(sv%thb), 97
+            call hybrid_grid(h, sv, sv%thb(p:p), sv%phb(p:p), values, shifts, .false.)
+            error = max(error, abs([values(1, 1, 1)/sv%f(1, p) - 1.0_dp, &
+                                    values(4, 1, 1) - sv%lam(p) - sv%iota*sv%nu(p), &
+                                    values(5, 1, 1) - sv%nu(p)]))
+        end do
+        print '(a, 3es10.2)', 'steep map: error of |B|, theta, phi', error
+        if (.not. all(error <= STEEP_TOL)) then
+            print '(a)', 'FAIL steep angle map'
+            failures = failures + 1
+        end if
+    end subroutine check_steep_map
 
     subroutine check(label, actual, expected)
         character(*), intent(in) :: label
