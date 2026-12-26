@@ -17,10 +17,12 @@ contains
     subroutine sample(self, values)
         class(compressed_t), intent(inout) :: self
         real(dp), intent(out) :: values(:, :)
+        real(dp) :: c
         integer :: i
 
+        c = merge(self%c, 0.0_dp, self%poloidal)
         do i = 1, size(values, 1)
-            values(i, :) = cos(source_angle(self%c, TWOPI*(i - 1)/size(values, 1)))
+            values(i, :) = cos(source_angle(c, TWOPI*(i - 1)/size(values, 1)))
         end do
     end subroutine sample
 
@@ -45,18 +47,21 @@ end module compressed_lines
 program test_periodic_grid
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use compressed_lines, only: compressed_t, source_angle, TWOPI
-    use periodic_grid, only: table_intervals, DERIVATIVE_LIMIT
+    use periodic_grid, only: resolve_angles, DERIVATIVE_LIMIT
     use spl_three_to_five_sub, only: spl_per
     implicit none
     integer, parameter :: FIRST = 20
     type(compressed_t) :: lines
     real(dp) :: error
-    integer :: n
+    integer :: n, n_phi
 
-    n = table_intervals(lines, 2, FIRST, 5)
-    if (n /= FIRST) error stop 'a resolved function keeps its grid'
+    n = FIRST
+    n_phi = FIRST
+    call resolve_angles(lines, 2, 5, n, n_phi)
+    if (n /= FIRST .or. n_phi /= FIRST) error stop 'a resolved function keeps its grid'
     lines%c = 0.8_dp
-    n = table_intervals(lines, 2, FIRST, 5)
+    call resolve_angles(lines, 2, 5, n, n_phi)
+    if (n_phi /= FIRST) error stop 'the toroidal angle is not compressed'
     error = true_error(lines, n)
     print '(a,i0,2(a,es9.2))', 'intervals ', n, ' error ', error, ' on the first grid ', &
         true_error(lines, FIRST)
@@ -64,6 +69,11 @@ program test_periodic_grid
     ! The step of a quarter lowers the error by at most 1.25**5 = 3.
     if (error > 1.1_dp*DERIVATIVE_LIMIT) error stop 'the chosen grid misses the limit'
     if (error < DERIVATIVE_LIMIT/4) error stop 'the chosen grid is too fine'
+    ! Such a compression stops at the largest grid.
+    lines%c = 0.999_dp
+    n = FIRST
+    call resolve_angles(lines, 2, 5, n, n_phi)
+    if (n /= 8*FIRST .or. n_phi /= FIRST) error stop 'the grid exceeds its limit'
 
 contains
 
@@ -74,6 +84,7 @@ contains
         real(dp) :: values(n, 1), c(0:5, n + 1), h, u, t, exact, difference, total
         integer :: i, k
 
+        lines%poloidal = .true.
         call lines%sample(values)
         h = TWOPI/n
         c(0, :) = [values(:, 1), values(1, 1)]

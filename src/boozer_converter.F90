@@ -24,7 +24,7 @@ module boozer_sub
     use boozer_regular, only: build_boozer_regular, build_boozer_regular_hybrid, &
                               boozer_regular_field, &
                               boozer_regular_enabled
-    use periodic_grid, only: periodic_lines_t, table_intervals
+    use periodic_grid, only: periodic_lines_t, resolve_angles
     use boozer_surface, only: boozer_angle_grid_t, boozer_surface_transform
     use boozer_hybrid, only: boozer_hybrid_t, hybrid_surface_t, &
                              boozer_hybrid_init, hybrid_surface, hybrid_grid, &
@@ -134,7 +134,6 @@ module boozer_sub
     !> |B| along one Boozer angle on several surfaces, for the choice of the grid.
     type, extends(periodic_lines_t) :: boozer_lines_t
         type(boozer_hybrid_t), pointer :: h => null()
-        logical :: poloidal = .true.
     contains
         procedure :: sample => sample_boozer_lines
     end type boozer_lines_t
@@ -272,9 +271,10 @@ contains
         ns_tp_B = ns_tp
         ns_B = ns
         n_theta_B = n_theta
-        ! The Boozer spectrum is broader than the VMEC one; keep its toroidal
-        ! sampling at nper times the per-period VMEC spline grid.
-        n_phi_B = (n_phi - 1)*nper + 1
+        ! The Boozer spectrum is broader than the VMEC one. refine_angles measures what it
+        ! needs, the legacy construction takes nper times the nodes.
+        n_phi_B = n_phi
+        if (construction /= BOOZER_HYBRID) n_phi_B = (n_phi - 1)*nper + 1
         boozer_regular_radial_factor = merge(2, 1, construction == BOOZER_HYBRID)
 
         hs_B = hs*real(ns - 1, dp)/real(ns_B - 1, dp)
@@ -935,13 +935,11 @@ contains
         integer :: n_theta, n_phi
 
         lines%h => h
-        n_theta = table_intervals(lines, COUNT, n_theta_B - 1, ns_tp_B)
-        lines%poloidal = .false.
-        n_phi = table_intervals(lines, COUNT, n_phi_B - 1, ns_tp_B)
+        n_theta = n_theta_B - 1
+        n_phi = n_phi_B - 1
+        call resolve_angles(lines, COUNT, ns_tp_B, n_theta, n_phi)
         h_theta_B = h_theta_B*real(n_theta_B - 1, dp)/real(n_theta, dp)
         h_phi_B = h_phi_B*real(n_phi_B - 1, dp)/real(n_phi, dp)
-        if (n_theta >= n_theta_B .or. n_phi >= n_phi_B) &
-            print '(a,i0,a,i0)', ' Finer grid of the Boozer angles: ', n_theta, ' x ', n_phi
         n_theta_B = n_theta + 1
         n_phi_B = n_phi + 1
     end subroutine refine_angles
