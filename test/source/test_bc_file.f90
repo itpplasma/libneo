@@ -1,6 +1,7 @@
 !> Round trip small synthetic Boozer .bc files, in the six-column
-!> (stellarator-symmetric) and the ten-column layout, through read_bc_file and
-!> check every field of bc_data_t against the values used to write them.
+!> (stellarator-symmetric) and the ten-column layout and with mode tables that
+!> differ between surfaces, through read_bc_file and check every field of
+!> bc_data_t against the values used to write them.
 program test_bc_file
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use bc_file, only: bc_data_t, read_bc_file
@@ -9,6 +10,7 @@ program test_bc_file
 
     character(len=*), parameter :: bc_filename = "test_bc_file_synthetic.bc"
     character(len=*), parameter :: bc_asym_filename = "test_bc_file_asymmetric.bc"
+    character(len=*), parameter :: bc_varying_filename = "test_bc_file_varying.bc"
     real(dp), parameter :: tol = 1.0e-10_dp
 
     integer, parameter :: nsurf = 3, nmode = 4
@@ -129,6 +131,38 @@ program test_bc_file
         end do
     end do
 
+    ! Surfaces listing different modes: surface 2 omits mode 3, surface 3
+    ! adds (m, n) = (3, 2). The union keeps the order of first appearance and
+    ! a mode a surface omits is zero there.
+    call write_synthetic_bc_file(bc_varying_filename, varying=.true.)
+    call read_bc_file(bc_varying_filename, d)
+    call check_int(d%nmode, nmode + 1, "nmode (varying)", failed)
+    call check_int(size(d%m), nmode + 1, "size of m (varying)", failed)
+    call check_int(size(d%n), nmode + 1, "size of n (varying)", failed)
+    if (d%nmode == nmode + 1) then
+        call check_int(d%m(nmode + 1), 3, "m of the added mode", failed)
+        call check_int(d%n(nmode + 1), 2, "n of the added mode", failed)
+        do imode = 1, nmode
+            call check_int(d%m(imode), m(imode), "m (varying)", failed)
+            call check_int(d%n(imode), n(imode), "n (varying)", failed)
+        end do
+        do isurf = 1, nsurf
+            do imode = 1, nmode
+                if (isurf == 2 .and. imode == 3) then
+                    call check_real(d%bmnc(isurf, imode), 0.0_dp, "omitted bmnc", failed)
+                    call check_real(d%rmnc(isurf, imode), 0.0_dp, "omitted rmnc", failed)
+                else
+                    call check_real(d%bmnc(isurf, imode), bmnc(isurf, imode), &
+                                    "bmnc (varying)", failed)
+                    call check_real(d%zmns(isurf, imode), zmns(isurf, imode), &
+                                    "zmns (varying)", failed)
+                end if
+            end do
+            call check_real(d%bmnc(isurf, nmode + 1), merge(0.75_dp, 0.0_dp, isurf == 3), &
+                            "bmnc of the added mode", failed)
+        end do
+    end if
+
     if (failed) then
         error stop "test_bc_file failed"
     end if
@@ -136,15 +170,17 @@ program test_bc_file
 
 contains
 
-    subroutine write_synthetic_bc_file(filename, asymmetric)
+    subroutine write_synthetic_bc_file(filename, asymmetric, varying)
         character(len=*), intent(in) :: filename
-        logical, intent(in), optional :: asymmetric
+        logical, intent(in), optional :: asymmetric, varying
 
         integer :: iunit, is, k
-        logical :: asym
+        logical :: asym, vary
 
         asym = .false.
         if (present(asymmetric)) asym = asymmetric
+        vary = .false.
+        if (present(varying)) vary = varying
 
         open (newunit=iunit, file=trim(filename), status='replace', &
               action='write')
@@ -179,9 +215,12 @@ contains
                 write (iunit, '(A)') '    m    n      rmnc [m]'// &
                     '         zmns [m]         vmns [ ]         bmnc [T]'
                 do k = 1, nmode
+                    if (vary .and. is == 2 .and. k == 3) cycle
                     write (iunit, '(2I6, 4ES16.8)') m(k), n(k), rmnc(is, k), &
                         zmns(is, k), vmns(is, k), bmnc(is, k)
                 end do
+                if (vary .and. is == 3) write (iunit, '(2I6, 4ES16.8)') 3, 2, &
+                    0.1_dp, 0.2_dp, 0.3_dp, 0.75_dp
             end if
         end do
 
