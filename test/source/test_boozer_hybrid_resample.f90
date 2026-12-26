@@ -6,7 +6,7 @@ program test_boozer_hybrid_resample
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use boozer_hybrid, only: boozer_hybrid_t, hybrid_surface_t, &
-                             boozer_hybrid_init, hybrid_surface, hybrid_grid
+                             boozer_hybrid_init, hybrid_surface, hybrid_grid, hybrid_shifts
     implicit none
 
     real(dp), parameter :: TOL = 1.0e-10_dp
@@ -40,7 +40,8 @@ contains
                 i = 1, size(phi))]
         allocate (values(5, size(theta), size(phi)), shifts(2, size(theta), size(phi)))
         allocate (expected(h%nt, h%np))
-        call hybrid_grid(h, sv, theta, phi, values, shifts, .true.)
+        call hybrid_grid(h, sv, theta, phi, values, .true.)
+        call hybrid_shifts(h, sv, theta, phi, shifts)
         expected = reshape(sv%lam + sv%iota*sv%nu, [h%nt, h%np])
         call check(filename//': theta shift on nodes', &
                    shifts(1, 1::REFINE, 1::REFINE), expected)
@@ -60,7 +61,7 @@ contains
         real(dp), parameter :: SMALLEST = 0.15_dp, STEEP_TOL = 1.0e-6_dp
         type(boozer_hybrid_t) :: h
         type(hybrid_surface_t) :: sv
-        real(dp) :: values(5, 1, 1), shifts(2, 1, 1), error(3)
+        real(dp) :: values(5, 1, 1), error(3)
         integer :: p
 
         call boozer_hybrid_init(h, 'wout_li383.nc', 8, 6, n_theta=16*10 + 8, &
@@ -72,7 +73,7 @@ contains
             1.0_dp + minval(sv%x(8, :)), minval(sv%dj), maxval(sv%dj)
         error = 0.0_dp
         do p = 1, size(sv%thb), 97
-            call hybrid_grid(h, sv, sv%thb(p:p), sv%phb(p:p), values, shifts, .false.)
+            call hybrid_grid(h, sv, sv%thb(p:p), sv%phb(p:p), values, .false.)
             error = max(error, abs([values(1, 1, 1)/sv%f(1, p) - 1.0_dp, &
                                     values(4, 1, 1) - sv%lam(p) - sv%iota*sv%nu(p), &
                                     values(5, 1, 1) - sv%nu(p)]))

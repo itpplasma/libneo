@@ -8,14 +8,18 @@ module periodic_grid
 
     implicit none
     private
-    public :: periodic_lines_t, table_intervals, derivative_error
+    public :: periodic_lines_t, resolve_angles, derivative_error
 
     !> Limit of the relative error of the derivative. Losses of alpha particles change by
     !> about the same fraction: 18 percent for an error of 20 percent and 6 for 6.
     real(dp), parameter, public :: DERIVATIVE_LIMIT = 1.0e-2_dp
 
-    !> Periodic functions to be tabulated along one angle.
+    !> The finer grid has at most this many times the points of the first one.
+    integer, parameter :: MOST_REFINEMENT = 8
+
+    !> Periodic functions to be tabulated, along the poloidal or the toroidal angle.
     type, abstract :: periodic_lines_t
+        logical :: poloidal = .true.
     contains
         procedure(sample_lines), deferred :: sample
     end type periodic_lines_t
@@ -31,22 +35,45 @@ module periodic_grid
 
 contains
 
-    !> Number of intervals, starting from first and rising in steps of a quarter, for which
-    !> splines of the lines keep DERIVATIVE_LIMIT, at most 8*first.
-    integer function table_intervals(lines, lines_count, first, order) result(n)
+    !> Raises the numbers of intervals of both angles in steps of a quarter until splines
+    !> of the lines keep DERIVATIVE_LIMIT. The poloidal angle comes first, since it is the
+    !> one that is compressed. Warns if the largest grid does not suffice.
+    subroutine resolve_angles(lines, lines_count, order, n_theta, n_phi)
         class(periodic_lines_t), intent(inout) :: lines
-        integer, intent(in) :: lines_count, first, order
-        real(dp), allocatable :: values(:, :)
+        integer, intent(in) :: lines_count, order
+        integer, intent(inout) :: n_theta, n_phi
+        integer :: first(2)
+        real(dp) :: error(2)
 
-        n = first
-        do
-            if (allocated(values)) deallocate (values)
-            allocate (values(2*n, lines_count))
-            call lines%sample(values)
-            if (derivative_error(values, order) <= DERIVATIVE_LIMIT .or. n >= 8*first) exit
-            n = min(8*first, n + max(1, n/4))
-        end do
-    end function table_intervals
+        first = [n_theta, n_phi]
+        lines%poloidal = .true.
+        call refine(MOST_REFINEMENT*n_theta, n_theta, error(1))
+        lines%poloidal = .false.
+        call refine((MOST_REFINEMENT*first(1)*n_phi)/n_theta, n_phi, error(2))
+        if (any([n_theta, n_phi] > first)) &
+            print '(a,i0,a,i0)', ' Finer grid of the angles: ', n_theta, ' x ', n_phi
+        if (any(error > DERIVATIVE_LIMIT)) print '(a,2es9.1)', &
+            ' WARNING: the grid does not resolve the angles, relative error of the '// &
+            'derivatives of |B|:', error
+
+    contains
+
+        subroutine refine(most, n, error)
+            integer, intent(in) :: most
+            integer, intent(inout) :: n
+            real(dp), intent(out) :: error
+            real(dp), allocatable :: values(:, :)
+
+            do
+                if (allocated(values)) deallocate (values)
+                allocate (values(2*n, lines_count))
+                call lines%sample(values)
+                error = derivative_error(values, order)
+                if (error <= DERIVATIVE_LIMIT .or. n >= most) exit
+                n = min(most, n + max(1, n/4))
+            end do
+        end subroutine refine
+    end subroutine resolve_angles
 
     !> Mean over all lines of the relative root-mean-square error of the derivative of a
     !> spline through every second value, from the spline through all values.

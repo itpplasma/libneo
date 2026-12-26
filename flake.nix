@@ -5,11 +5,11 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     fortio = {
-      url = "github:lazy-fortran/fortio/6b1e785ced25b5a54107530d5b0a3eaf6be9585b";
+      url = "github:lazy-fortran/fortio/724af6eefcbb590e057212edba73686b13f10061";
       flake = false;
     };
     fortstd = {
-      url = "github:lazy-fortran/fortstd/027cb91f3e700fb4a3239039b2e661872cb62a49";
+      url = "github:lazy-fortran/fortstd/3976edc68dadd33e9f91423abbd62d7ad615d487";
       flake = false;
     };
     # Pins of Fortio and FortStd.
@@ -18,7 +18,7 @@
       flake = false;
     };
     fortrt = {
-      url = "github:lazy-fortran/fortrt/017e8243131d073e1414f09434a7813697526bf7";
+      url = "github:lazy-fortran/fortrt/47ae7ab105b1228c1b4d8feec47d11c43a0f17d2";
       flake = false;
     };
     fortnum = {

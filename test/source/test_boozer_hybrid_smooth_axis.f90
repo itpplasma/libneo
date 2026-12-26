@@ -41,10 +41,10 @@ contains
         real(dp), intent(in) :: s
         real(dp), intent(out) :: bmod(nt, np)
         type(hybrid_surface_t) :: sv
-        real(dp) :: values(5, nt, np), shifts(2, nt, np)
+        real(dp) :: values(5, nt, np)
 
         call hybrid_surface(h, s, sv, with_spectrum=.false.)
-        call hybrid_grid(h, sv, theta, phi, values, shifts, .false.)
+        call hybrid_grid(h, sv, theta, phi, values, .false.)
         bmod = values(1, :, :)
     end subroutine sample
 
