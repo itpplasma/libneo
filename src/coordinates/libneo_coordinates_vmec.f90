@@ -1,7 +1,8 @@
 module libneo_coordinates_vmec
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use libneo_coordinates_base, only: coordinate_system_t
-    use spline_vmec_sub, only: splint_vmec_data, splint_vmec_data_d2
+    use spline_vmec_sub, only: splint_vmec_data, splint_vmec_data_rho, &
+                               splint_vmec_data_d2
     use libneo_coordinate_jets, only: rotate_z_vector_der2
     use cylindrical_cartesian, only: cyl_to_cart
     use math_constants, only: TWOPI
@@ -17,6 +18,7 @@ module libneo_coordinates_vmec
         procedure :: covariant_basis => vmec_covariant_basis
         procedure :: covariant_basis_with_der => vmec_covariant_basis_der
         procedure :: cart_and_covariant_basis => vmec_cart_and_covariant_basis
+        procedure, nopass :: cart_and_rho_basis => vmec_cart_and_rho_basis
         procedure :: cart_and_covariant_basis_with_der => vmec_cart_and_basis_der
         procedure :: metric_tensor => vmec_metric_tensor
         procedure :: christoffel => vmec_christoffel
@@ -86,7 +88,6 @@ contains
         real(dp) :: A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota
         real(dp) :: R, Z, alam, dR_ds, dR_dt, dR_dp, dZ_ds, dZ_dt, dZ_dp
         real(dp) :: dl_ds, dl_dt, dl_dp
-        real(dp) :: cos_phi, sin_phi
 
         associate(dummy => self)
         end associate
@@ -99,23 +100,38 @@ contains
                               dA_theta_ds, aiota, R, Z, alam, dR_ds, dR_dt, &
                               dR_dp, dZ_ds, dZ_dt, dZ_dp, dl_ds, dl_dt, dl_dp)
 
-        call cyl_to_cart([R, varphi, Z], x)
-
-        cos_phi = cos(varphi)
-        sin_phi = sin(varphi)
-
-        e_cov(1, 1) = dR_ds*cos_phi
-        e_cov(2, 1) = dR_ds*sin_phi
-        e_cov(3, 1) = dZ_ds
-
-        e_cov(1, 2) = dR_dt*cos_phi
-        e_cov(2, 2) = dR_dt*sin_phi
-        e_cov(3, 2) = dZ_dt
-
-        e_cov(1, 3) = dR_dp*cos_phi - R*sin_phi
-        e_cov(2, 3) = dR_dp*sin_phi + R*cos_phi
-        e_cov(3, 3) = dZ_dp
+        call cartesian_basis(R, Z, varphi, [dR_ds, dR_dt, dR_dp], [dZ_ds, dZ_dt, dZ_dp], &
+                             x, e_cov)
     end subroutine vmec_cart_and_covariant_basis
+
+    !> cart_and_covariant_basis at u = (rho = sqrt(s), theta, phi) with the derivative by rho in
+    !> place of that by s, which is infinite on the axis.
+    subroutine vmec_cart_and_rho_basis(u, x, e_cov)
+        real(dp), intent(in) :: u(3)
+        real(dp), intent(out) :: x(3), e_cov(3, 3)
+        real(dp) :: A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota
+        real(dp) :: R, Z, alam, dR(3), dZ(3), dl(3)
+
+        call splint_vmec_data_rho(u(1)**2, u(2), u(3), A_phi, A_theta, dA_phi_ds, &
+                                  dA_theta_ds, aiota, R, Z, alam, dR(1), dR(2), dR(3), &
+                                  dZ(1), dZ(2), dZ(3), dl(1), dl(2), dl(3))
+        call cartesian_basis(R, Z, u(3), dR, dZ, x, e_cov)
+    end subroutine vmec_cart_and_rho_basis
+
+    subroutine cartesian_basis(R, Z, phi, dR, dZ, x, e_cov)
+        real(dp), intent(in) :: R, Z, phi, dR(3), dZ(3)
+        real(dp), intent(out) :: x(3), e_cov(3, 3)
+        real(dp) :: cos_phi, sin_phi
+
+        call cyl_to_cart([R, phi, Z], x)
+        cos_phi = cos(phi)
+        sin_phi = sin(phi)
+        e_cov(1, :) = dR*cos_phi
+        e_cov(2, :) = dR*sin_phi
+        e_cov(3, :) = dZ
+        e_cov(1, 3) = e_cov(1, 3) - R*sin_phi
+        e_cov(2, 3) = e_cov(2, 3) + R*cos_phi
+    end subroutine cartesian_basis
 
     subroutine vmec_covariant_basis_der(self, u, basis, dbasis)
         class(vmec_coordinate_system_t), intent(in) :: self

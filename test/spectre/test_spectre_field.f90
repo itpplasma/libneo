@@ -29,6 +29,7 @@ program test_spectre_field
     call test_reference_field
     call test_div_b_vanishes
     call test_interfaces_are_flux_surfaces
+    call test_axis_limit
     call test_axis_toroidal_flux_map
     call test_beltrami_residual
     call test_reload_consistency
@@ -184,6 +185,45 @@ contains
             call print_fail
         end if
     end subroutine test_interfaces_are_flux_surfaces
+
+    !> The field on the axis is the limit of the field next to it: the extrapolation from h
+    !> and 2h is wrong by O(h**2). |B| there does not depend on theta.
+    subroutine test_axis_limit
+        real(dp), parameter :: h = 1.0e-4_dp, tolerance = 1.0e-6_dp
+        real(dp) :: axis(7), near(7), far(7), scale(7), first, worst, spread
+        integer :: i, k
+
+        call print_test('field on the axis is the limit of the field next to it')
+        worst = 0.0_dp
+        spread = 0.0_dp
+        do k = 0, 3
+            do i = 0, 7
+                axis = at_radius(0.0_dp, 0.8_dp*i, 0.4_dp*k)
+                near = at_radius(h, 0.8_dp*i, 0.4_dp*k)
+                far = at_radius(2.0_dp*h, 0.8_dp*i, 0.4_dp*k)
+                if (i == 0) first = axis(7)
+                scale(1:3) = axis(7)*axis(6)**2
+                scale(4:6) = axis(6)
+                scale(7) = axis(7)
+                worst = max(worst, maxval(abs((axis - (2.0_dp*near - far))/scale)))
+                spread = max(spread, abs(axis(7)/first - 1.0_dp))
+            end do
+        end do
+        print *, '    worst deviation =', worst, ' spread of |B| over theta =', spread
+        if (worst < tolerance .and. spread < 1.0e-3_dp) then
+            call print_ok
+        else
+            nfail = nfail + 1
+            call print_fail
+        end if
+    end subroutine test_axis_limit
+
+    function at_radius(rho, theta, zeta) result(value)
+        real(dp), intent(in) :: rho, theta, zeta
+        real(dp) :: value(7)
+
+        call field%evaluate([rho, theta, zeta], value(1:3), value(4:6), value(7))
+    end function at_radius
 
     subroutine test_axis_toroidal_flux_map
         integer :: i, jerr

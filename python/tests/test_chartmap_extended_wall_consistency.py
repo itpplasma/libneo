@@ -108,7 +108,7 @@ def test_extended_wall_identical_inside_vmec(tmp_path: Path) -> None:
         nrho=nrho,
         ntheta=ntheta,
         nzeta=nzeta,
-        nrho_vmec=int(rho_lcfs * nrho),
+        nrho_vmec=int(rho_lcfs * (nrho - 1)) + 1,
         boundary_offset=wall_offset,
     )
 
@@ -217,7 +217,7 @@ def test_extended_wall_differ_beyond_lcfs(tmp_path: Path) -> None:
         nrho=nrho,
         ntheta=ntheta,
         nzeta=nzeta,
-        nrho_vmec=int(rho_lcfs * nrho),
+        nrho_vmec=int(rho_lcfs * (nrho - 1)) + 1,
         boundary_offset=wall_offset,
     )
 
@@ -313,7 +313,7 @@ def test_extended_wall_visual_comparison(tmp_path: Path) -> None:
         nrho=nrho,
         ntheta=ntheta,
         nzeta=nzeta,
-        nrho_vmec=int(rho_lcfs * nrho),
+        nrho_vmec=int(rho_lcfs * (nrho - 1)) + 1,
         boundary_offset=wall_offset,
     )
 

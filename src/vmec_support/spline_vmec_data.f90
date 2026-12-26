@@ -681,12 +681,42 @@ contains
 
    subroutine splint_vmec_data(s, theta, varphi, A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota, &
                                R, Z, alam, dR_ds, dR_dt, dR_dp, dZ_ds, dZ_dt, dZ_dp, dl_ds, dl_dt, dl_dp)
-      use vector_potentail_mod, only: ns, hs
-
       real(dp), intent(in) :: s, theta, varphi
       real(dp), intent(out) :: A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota
       real(dp), intent(out) :: R, Z, alam, dR_ds, dR_dt, dR_dp, dZ_ds, dZ_dt, dZ_dp
       real(dp), intent(out) :: dl_ds, dl_dt, dl_dp
+
+      real(dp) :: rho_tor
+
+      rho_tor = sqrt(s)
+      call splint_vmec_data_rho(s, theta, varphi, A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota, &
+                                R, Z, alam, dR_ds, dR_dt, dR_dp, dZ_ds, dZ_dt, dZ_dp, dl_ds, dl_dt, dl_dp)
+
+      if (rho_tor > 0.0d0) then
+         dR_ds = 0.5d0*dR_ds/rho_tor
+         dZ_ds = 0.5d0*dZ_ds/rho_tor
+         dl_ds = 0.5d0*dl_ds/rho_tor
+      else
+         ! Magnetic axis (s=0): d/ds carries the 1/(2*sqrt(s)) coordinate
+         ! singularity and is undefined here. R, Z and lambda above are the exact
+         ! axis position; callers that evaluate the axis use only those values.
+         dR_ds = 0.0d0
+         dZ_ds = 0.0d0
+         dl_ds = 0.0d0
+      end if
+
+   end subroutine splint_vmec_data
+
+   subroutine splint_vmec_data_rho(s, theta, varphi, A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota, &
+                                   R, Z, alam, dR_drho, dR_dt, dR_dp, dZ_drho, dZ_dt, dZ_dp, dl_drho, dl_dt, dl_dp)
+      !> splint_vmec_data with derivatives of R, Z and lambda by rho = sqrt(s) instead of
+      !> s, which are finite on the axis.
+      use vector_potentail_mod, only: ns, hs
+
+      real(dp), intent(in) :: s, theta, varphi
+      real(dp), intent(out) :: A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota
+      real(dp), intent(out) :: R, Z, alam, dR_drho, dR_dt, dR_dp, dZ_drho, dZ_dt, dZ_dp
+      real(dp), intent(out) :: dl_drho, dl_dt, dl_dp
 
       integer, parameter :: ns_max = 6
       integer :: is, i_theta, i_phi, is_rho
@@ -721,23 +751,10 @@ contains
       call interpolate_phi_direction(dphi, sp_R, sp_Z, sp_lam, &
                                      dsp_R_ds, dsp_Z_ds, dsp_lam_ds, &
                                      dsp_R_dt, dsp_Z_dt, dsp_lam_dt, &
-                                     R, Z, alam, dR_ds, dZ_ds, dl_ds, &
+                                     R, Z, alam, dR_drho, dZ_drho, dl_drho, &
                                      dR_dt, dZ_dt, dl_dt, dR_dp, dZ_dp, dl_dp)
 
-      if (rho_tor > 0.0d0) then
-         dR_ds = 0.5d0*dR_ds/rho_tor
-         dZ_ds = 0.5d0*dZ_ds/rho_tor
-         dl_ds = 0.5d0*dl_ds/rho_tor
-      else
-         ! Magnetic axis (s=0): d/ds carries the 1/(2*sqrt(s)) coordinate
-         ! singularity and is undefined here. R, Z and lambda above are the exact
-         ! axis position; callers that evaluate the axis use only those values.
-         dR_ds = 0.0d0
-         dZ_ds = 0.0d0
-         dl_ds = 0.0d0
-      end if
-
-   end subroutine splint_vmec_data
+   end subroutine splint_vmec_data_rho
 
 !ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 

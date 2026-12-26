@@ -199,7 +199,7 @@ def convert_boozmn_to_chartmap(
     nrho=50,
     ntheta=48,
     nzeta=96,
-    rho_min=1.0e-3,
+    rho_min=0.0,
     covariant_sign=1,
     chartmap_attrs=None,
     netcdf_format="NETCDF4",
@@ -449,8 +449,8 @@ def main(argv=None):
     parser.add_argument(
         "--rho-min",
         type=float,
-        default=1.0e-3,
-        help="innermost rho; use 0 for an axis-inclusive chartmap",
+        default=0.0,
+        help="innermost rho",
     )
     parser.add_argument(
         "--covariant-sign",

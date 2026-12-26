@@ -665,6 +665,14 @@ set_tests_properties(test_splint_vmec_data_d3 PROPERTIES
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   FIXTURES_REQUIRED vmec_wout)
 
+add_executable(test_vmec_axis_field.x source/test_vmec_axis_field.f90)
+target_link_libraries(test_vmec_axis_field.x neo)
+add_test(NAME test_vmec_axis_field
+  COMMAND test_vmec_axis_field.x)
+set_tests_properties(test_vmec_axis_field PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  FIXTURES_REQUIRED vmec_wout)
+
 add_executable(test_vmec_angular_grid.x source/test_vmec_angular_grid.f90)
 target_link_libraries(test_vmec_angular_grid.x neo)
 add_test(NAME test_vmec_angular_grid
