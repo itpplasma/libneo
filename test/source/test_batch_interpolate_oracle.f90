@@ -7,7 +7,7 @@ program test_batch_interpolate_oracle
                                     destroy_batch_splines_1d, &
                                     evaluate_batch_splines_1d_many
     use batch_interpolate_2d, only: construct_batch_splines_2d, &
-                                    construct_batch_splines_2d_legacy, &
+                                    construct_batch_splines_2d_host, &
                                     destroy_batch_splines_2d, &
                                     evaluate_batch_splines_2d_many
     use batch_interpolate_3d, only: construct_batch_splines_3d, &
@@ -134,8 +134,8 @@ contains
             periodic = periodic_cases(:, icase)
 
             call construct_batch_splines_2d(x_min, x_max, y_grid, order, periodic, spl_new)
-            call construct_batch_splines_2d_legacy(x_min, x_max, y_grid, order, periodic, &
-                                                   spl_old)
+            call construct_batch_splines_2d_host(x_min, x_max, y_grid, order, &
+                                                   periodic, spl_old)
 
             do ie = 1, n_eval
                 call random_number(r)

@@ -899,7 +899,7 @@ contains
     !> VMEC angles x(:, p) of the points of the grid theta x phi of Boozer angles.
     !> Splines give x, a Newton step on the exact series removes their error.
     subroutine source_angles(h, sv, theta, phi, x)
-        use batch_interpolate_2d, only: construct_batch_splines_2d_lines, &
+        use batch_interpolate_2d, only: construct_batch_splines_2d_host, &
                                         destroy_batch_splines_2d
         type(boozer_hybrid_t), intent(in) :: h
         type(hybrid_surface_t), intent(in) :: sv
@@ -922,7 +922,7 @@ contains
             closed(:h%nt, j, :) = u(p + 1:p + h%nt, :)
         end do
         closed(h%nt + 1, :, :) = closed(1, :, :)
-        call construct_batch_splines_2d_lines([0.0_dp, 0.0_dp], &
+        call construct_batch_splines_2d_host([0.0_dp, 0.0_dp], &
             [TWOPI, TWOPI*real(copies, dp)/real(h%nfp, dp)], closed, [5, 5], &
             [.true., .true.], shift%spl)
         allocate (jac(2, 2, size(x, 2)), exact(size(x, 2), 2))

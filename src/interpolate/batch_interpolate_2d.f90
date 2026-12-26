@@ -1,10 +1,7 @@
 module batch_interpolate_2d
    use, intrinsic :: iso_fortran_env, only: dp => real64
    use batch_interpolate_types, only: BatchSplineData2D
-   use spline_build_lines, only: spl_build_line_inplace, &
-                                 spl_three_per_line, spl_three_reg_line, &
-                                 spl_four_per_line, spl_four_reg_line, &
-                                 spl_five_per_line, spl_five_reg_line
+   use spline_build_lines, only: spl_build_line_inplace
    use spl_three_to_five_sub, only: spl_per, spl_reg
 #ifdef _OPENACC
    use openacc, only: acc_is_present
@@ -15,14 +12,10 @@ module batch_interpolate_2d
 
    ! Export batch spline construction/destruction routines
    public :: construct_batch_splines_2d
-   public :: construct_batch_splines_2d_lines
+   public :: construct_batch_splines_2d_host
    public :: construct_batch_splines_2d_resident
    public :: construct_batch_splines_2d_resident_device
    public :: destroy_batch_splines_2d
-
-#ifdef LIBNEO_ENABLE_SPLINE_ORACLE
-   public :: construct_batch_splines_2d_legacy
-#endif
 
    ! Export batch spline evaluation routines
    public :: evaluate_batch_splines_2d
@@ -50,11 +43,13 @@ contains
                                                       update_host=.true., &
                                                       assume_y_present=.false.)
 #else
-      call construct_batch_splines_2d_legacy(x_min, x_max, y_batch, order, periodic, spl)
+      call construct_batch_splines_2d_host(x_min, x_max, y_batch, order, periodic, spl)
 #endif
    end subroutine construct_batch_splines_2d
 
-   recursive subroutine construct_batch_splines_2d_legacy(x_min, x_max, y_batch, order, periodic, spl)
+   !> Without the device, for callers inside an OpenMP region.
+   recursive subroutine construct_batch_splines_2d_host(x_min, x_max, y_batch, &
+                                                        order, periodic, spl)
       real(dp), intent(in) :: x_min(:), x_max(:)
       real(dp), intent(in) :: y_batch(:, :, :)  ! (n1, n2, n_quantities)
       integer, intent(in) :: order(:)
@@ -152,16 +147,7 @@ contains
       end do
 
       deallocate (temp_coeff)
-   end subroutine construct_batch_splines_2d_legacy
-
-	   subroutine construct_batch_splines_2d_lines(x_min, x_max, y_batch, order, periodic, spl)
-	      real(dp), intent(in) :: x_min(2), x_max(2)
-	      real(dp), intent(in) :: y_batch(:, :, :)  ! (n1, n2, n_quantities)
-	      integer, intent(in) :: order(2)
-	      logical, intent(in) :: periodic(2)
-	      type(BatchSplineData2D), intent(out) :: spl
-	      call construct_batch_splines_2d_legacy(x_min, x_max, y_batch, order, periodic, spl)
-	   end subroutine construct_batch_splines_2d_lines
+   end subroutine construct_batch_splines_2d_host
 
    recursive subroutine construct_batch_splines_2d_resident(x_min, x_max, y_batch, order, &
                                                   periodic, spl)

@@ -16,7 +16,6 @@ module batch_interpolate_1d
     ! Export batch spline construction/destruction routines
     public :: construct_batch_splines_1d
     public :: construct_batch_splines_1d_lsq
-    public :: construct_batch_splines_1d_lines
     public :: construct_batch_splines_1d_resident
     public :: construct_batch_splines_1d_resident_device
     public :: destroy_batch_splines_1d
@@ -467,115 +466,6 @@ contains
         call construct_batch_splines_1d(x_min, x_max, y_basis, order, periodic, spl)
         deallocate (y_basis)
     end subroutine allocate_batch_unit
-
-    recursive subroutine construct_batch_splines_1d_lines(x_min, x_max, y_batch, order, periodic, spl)
-        real(dp), intent(in) :: x_min, x_max
-        real(dp), intent(in) :: y_batch(:, :)  ! (n_points, n_quantities)
-        integer, intent(in) :: order
-        logical, intent(in) :: periodic
-        type(BatchSplineData1D), intent(out) :: spl
-
-        integer :: iq, n_points, n_quantities, istat
-        real(dp), allocatable :: work(:, :, :)
-
-        n_points = size(y_batch, 1)
-        n_quantities = size(y_batch, 2)
-
-        if (n_points < 2) then
-            error stop "construct_batch_splines_1d_lines: Need at least 2 points"
-        end if
-        if (n_quantities < 1) then
-            error stop "construct_batch_splines_1d_lines: Need at least 1 quantity"
-        end if
-        if (order < 3 .or. order > 5) then
-            error stop "construct_batch_splines_1d_lines: Order must be between 3 and 5"
-        end if
-        if (order == 3) then
-            if (periodic .and. n_points < 3) then
-                error stop &
-                    "construct_batch_splines_1d_lines: Need at least 3 points "// &
-                    "for periodic order=3"
-            end if
-        else if (order == 4) then
-            if (n_points < 5) then
-       error stop "construct_batch_splines_1d_lines: Need at least 5 points for order=4"
-            end if
-        else
-            if (n_points < 6) then
-       error stop "construct_batch_splines_1d_lines: Need at least 6 points for order=5"
-            end if
-        end if
-
-        spl%order = order
-        spl%num_points = n_points
-        spl%periodic = periodic
-        spl%x_min = x_min
-        spl%h_step = (x_max - x_min)/dble(n_points - 1)
-        spl%num_quantities = n_quantities
-
-        allocate (spl%coeff(n_quantities, 0:order, n_points), stat=istat)
-        if (istat /= 0) then
-            error stop "construct_batch_splines_1d_lines: Allocation failed for coeff"
-        end if
-
-        allocate (work(n_points, n_quantities, 0:order), stat=istat)
-        if (istat /= 0) then
-            error stop "construct_batch_splines_1d_lines: Allocation failed for work"
-        end if
-
-        do iq = 1, n_quantities
-            work(:, iq, 0) = y_batch(:, iq)
-        end do
-
-#ifdef _OPENMP
-!$omp parallel do default(none) shared(work, n_points, n_quantities, order, periodic, &
-!$omp& spl) private(iq)
-#endif
-        do iq = 1, n_quantities
-            if (order == 3) then
-                if (periodic) then
-                    call spl_three_per_line(n_points, spl%h_step, work(:, iq, 0), &
-                                            work(:, iq, 1), work(:, iq, 2), &
-                                            work(:, iq, 3))
-                else
-                    call spl_three_reg_line(n_points, spl%h_step, work(:, iq, 0), &
-                                            work(:, iq, 1), work(:, iq, 2), &
-                                            work(:, iq, 3))
-                end if
-            else if (order == 4) then
-                if (periodic) then
-                    call spl_four_per_line(n_points, spl%h_step, work(:, iq, 0), &
-                                           work(:, iq, 1), work(:, iq, 2), &
-                                           work(:, iq, 3), work(:, iq, 4))
-                else
-                    call spl_four_reg_line(n_points, spl%h_step, work(:, iq, 0), &
-                                           work(:, iq, 1), work(:, iq, 2), &
-                                           work(:, iq, 3), work(:, iq, 4))
-                end if
-            else
-                if (periodic) then
-                    call spl_five_per_line(n_points, spl%h_step, work(:, iq, 0), &
-                                           work(:, iq, 1), work(:, iq, 2), &
-                                           work(:, iq, 3), work(:, iq, 4), &
-                                           work(:, iq, 5))
-                else
-                    call spl_five_reg_line(n_points, spl%h_step, work(:, iq, 0), &
-                                           work(:, iq, 1), work(:, iq, 2), &
-                                           work(:, iq, 3), work(:, iq, 4), &
-                                           work(:, iq, 5))
-                end if
-            end if
-        end do
-#ifdef _OPENMP
-!$omp end parallel do
-#endif
-
-        do iq = 1, n_quantities
-            spl%coeff(iq, :, :) = transpose(work(:, iq, :))
-        end do
-
-        deallocate (work)
-    end subroutine construct_batch_splines_1d_lines
 
     recursive subroutine construct_batch_splines_1d_resident(x_min, x_max, y_batch, order, &
                                                    periodic, spl)

@@ -134,19 +134,6 @@ extract_build_grid_pts_per_s() {
   ' "${log_path}"
 }
 
-extract_build_lines_grid_pts_per_s() {
-  local log_path="$1"
-  awk '
-    {
-      for (i = 1; i <= NF; i++) {
-        if (state == 0 && $i == "build_lines") state = 1;
-        else if (state == 1 && $i == "grid_pts_per_s") state = 2;
-        else if (state == 2) { print $i; exit; }
-      }
-    }
-  ' "${log_path}"
-}
-
 extract_build_resident_grid_pts_per_s() {
   local log_path="$1"
   awk '
@@ -229,7 +216,6 @@ if command -v "${gfortran_bin}" >/dev/null 2>&1; then
     log_host="${log_dir}/libneo_gpu_spline_${gf_tag}_openacc_host_${dim}_${date_tag}.log"
     run_one "${exe}" "${log_host}" env "${gf_ld_env[@]}" "${bench_env_common[@]}" "${bench_env_dim[@]}" ACC_DEVICE_TYPE=host "${exe}"
     results["${gf_tag},build,${dim}"]="$(extract_build_grid_pts_per_s "${log_host}")"
-    results["${gf_tag},build_lines,${dim}"]="$(extract_build_lines_grid_pts_per_s "${log_host}")"
     results["${gf_tag},build_resident_host,${dim}"]="$(extract_build_resident_grid_pts_per_s "${log_host}")"
     results["${gf_tag},build_device_host,${dim}"]="$(extract_build_device_grid_pts_per_s "${log_host}" host)"
     results["${gf_tag},openacc_setup_host,${dim}"]="$(extract_setup_s "${log_host}" openacc)"
@@ -272,7 +258,6 @@ if command -v "${nvfortran_bin}" >/dev/null 2>&1; then
     log_host="${log_dir}/libneo_gpu_spline_${nv_tag}_openacc_host_${dim}_${date_tag}.log"
     run_one "${exe}" "${log_host}" env "${bench_env_common[@]}" "${bench_env_dim[@]}" ACC_DEVICE_TYPE=host "${exe}"
     results["${nv_tag},build,${dim}"]="$(extract_build_grid_pts_per_s "${log_host}")"
-    results["${nv_tag},build_lines,${dim}"]="$(extract_build_lines_grid_pts_per_s "${log_host}")"
     results["${nv_tag},build_resident_host,${dim}"]="$(extract_build_resident_grid_pts_per_s "${log_host}")"
     results["${nv_tag},build_device_host,${dim}"]="$(extract_build_device_grid_pts_per_s "${log_host}" host)"
     results["${nv_tag},openacc_setup_host,${dim}"]="$(extract_setup_s "${log_host}" openacc)"
@@ -285,7 +270,6 @@ if command -v "${nvfortran_bin}" >/dev/null 2>&1; then
     log_gpu="${log_dir}/libneo_gpu_spline_${nv_tag}_openacc_gpu_${dim}_${date_tag}.log"
     run_one "${exe}" "${log_gpu}" env "${bench_env_common[@]}" "${bench_env_dim[@]}" ACC_DEVICE_TYPE=nvidia "${exe}"
     results["${nv_tag},build,${dim}"]="$(extract_build_grid_pts_per_s "${log_gpu}")"
-    results["${nv_tag},build_lines,${dim}"]="$(extract_build_lines_grid_pts_per_s "${log_gpu}")"
     results["${nv_tag},build_resident_gpu,${dim}"]="$(extract_build_resident_grid_pts_per_s "${log_gpu}")"
     results["${nv_tag},build_device_gpu,${dim}"]="$(extract_build_device_grid_pts_per_s "${log_gpu}" gpu)"
     results["${nv_tag},openacc_setup_gpu,${dim}"]="$(extract_setup_s "${log_gpu}" openacc)"
@@ -305,7 +289,7 @@ echo "Summary (grid_pts_per_s, pts_per_s, setup_s)"
 printf "%-10s %-22s %-4s %s\n" "compiler" "metric" "dim" "value"
 for dim in 1d 2d 3d; do
   for compiler in gfortran nvfortran; do
-    for metric in build build_lines build_resident_host build_resident_gpu \
+    for metric in build build_resident_host build_resident_gpu \
       build_device_host build_device_gpu cpu \
       old_public_host old_public_gpu \
       public_warmup_host public_host public_warmup_gpu public_gpu \

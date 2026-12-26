@@ -3,7 +3,6 @@ program bench_spline2d_many
     use, intrinsic :: iso_c_binding, only: c_ptr, c_loc, c_f_pointer
     use batch_interpolate_types, only: BatchSplineData2D
     use batch_interpolate_2d, only: construct_batch_splines_2d, &
-                                    construct_batch_splines_2d_lines, &
                                     construct_batch_splines_2d_resident, &
                                     construct_batch_splines_2d_resident_device, &
                                     evaluate_batch_splines_2d, &
@@ -92,7 +91,6 @@ program bench_spline2d_many
     end do
 
     call bench_build_2d(x_min, x_max, y_grid, spl)
-    call bench_build_lines_2d(x_min, x_max, y_grid)
     call bench_build_resident_2d(x_min, x_max, y_grid, spl)
     call bench_build_device_2d()
 
@@ -162,35 +160,6 @@ contains
                          best_build
         print *, "build best_s ", best_build, " grid_pts_per_s ", grid_pts_per_s
     end subroutine bench_build_2d
-
-    subroutine bench_build_lines_2d(x_min_local, x_max_local, y_grid_local)
-        real(dp), intent(in) :: x_min_local(2)
-        real(dp), intent(in) :: x_max_local(2)
-        real(dp), intent(in) :: y_grid_local(:, :, :)
-
-        type(BatchSplineData2D) :: spl_tmp
-        integer :: it, rep
-        real(dp) :: t0, t1, dt, best_build
-        real(dp) :: grid_pts_per_s
-
-        best_build = huge(1.0d0)
-        do it = 1, nbuild
-            t0 = wall_time()
-            do rep = 1, nbuild_repeat
-                call construct_batch_splines_2d_lines(x_min_local, x_max_local, &
-                                                      y_grid_local, order, periodic, &
-                                                      spl_tmp)
-                call destroy_batch_splines_2d(spl_tmp)
-            end do
-            t1 = wall_time()
-            dt = (t1 - t0) / real(nbuild_repeat, dp)
-            best_build = min(best_build, dt)
-        end do
-
-        grid_pts_per_s = real(num_points(1)*num_points(2)*num_quantities, dp) / &
-                         best_build
-        print *, "build_lines best_s ", best_build, " grid_pts_per_s ", grid_pts_per_s
-    end subroutine bench_build_lines_2d
 
     subroutine bench_build_resident_2d(x_min_local, x_max_local, y_grid_local, spl_out)
         real(dp), intent(in) :: x_min_local(2)
