@@ -137,6 +137,8 @@ program test_bc_file
     call write_synthetic_bc_file(bc_varying_filename, varying=.true.)
     call read_bc_file(bc_varying_filename, d)
     call check_int(d%nmode, nmode + 1, "nmode (varying)", failed)
+    call check_int(size(d%m), nmode + 1, "size of m (varying)", failed)
+    call check_int(size(d%n), nmode + 1, "size of n (varying)", failed)
     if (d%nmode == nmode + 1) then
         call check_int(d%m(nmode + 1), 3, "m of the added mode", failed)
         call check_int(d%n(nmode + 1), 2, "n of the added mode", failed)

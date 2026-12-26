@@ -41,7 +41,7 @@ contains
         type(bc_data_t), intent(out) :: d
 
         integer, parameter :: max_rows = 10000000
-        integer :: iunit, ios, isurf, k, j, nrows, nlisted, m_int, n_int
+        integer :: iunit, ios, isurf, k, nrows, nlisted, m_int, n_int
         integer, allocatable :: row_surf(:), row_m(:), row_n(:), slot(:)
         real(dp) :: surf_vals(6), row(8), probe(10)
         real(dp), allocatable :: rows(:, :)
@@ -91,24 +91,8 @@ contains
         end do
         close (iunit)
 
-        allocate (d%m(nrows), d%n(nrows), slot(nrows))
-        d%nmode = 0
-        do k = 1, nrows
-            slot(k) = 0
-            do j = 1, d%nmode
-                if (d%m(j) == row_m(k) .and. d%n(j) == row_n(k)) then
-                    slot(k) = j
-                    exit
-                end if
-            end do
-            if (slot(k) > 0) cycle
-            d%nmode = d%nmode + 1
-            d%m(d%nmode) = row_m(k)
-            d%n(d%nmode) = row_n(k)
-            slot(k) = d%nmode
-        end do
-        d%m = d%m(1:d%nmode)
-        d%n = d%n(1:d%nmode)
+        call collect_modes(row_m(1:nrows), row_n(1:nrows), slot, d%m, d%n)
+        d%nmode = size(d%m)
         allocate (d%rmnc(d%nsurf, d%nmode), d%zmns(d%nsurf, d%nmode), source=0.0_dp)
         allocate (d%vmns(d%nsurf, d%nmode), d%bmnc(d%nsurf, d%nmode), source=0.0_dp)
         allocate (d%rmns(d%nsurf, d%nmode), d%zmnc(d%nsurf, d%nmode), source=0.0_dp)
@@ -117,6 +101,47 @@ contains
             call store_mode(d, row_surf(k), slot(k), rows(:, k))
         end do
     end subroutine read_bc_file
+
+    !> Distinct (m, n) in order of first appearance and the position of every row there.
+    subroutine collect_modes(row_m, row_n, slot, m, n)
+        integer, intent(in) :: row_m(:), row_n(:)
+        integer, allocatable, intent(out) :: slot(:), m(:), n(:)
+
+        integer, allocatable :: first(:)
+        integer :: k, j, nmode
+
+        allocate (slot(size(row_m)), first(size(row_m)))
+        nmode = 0
+        j = 0
+        do k = 1, size(row_m)
+            ! Surfaces mostly list the modes in the same order.
+            j = mod(j, max(nmode, 1)) + 1
+            if (.not. same_mode(j)) then
+                do j = 1, nmode
+                    if (same_mode(j)) exit
+                end do
+            end if
+            if (j > nmode) then
+                nmode = j
+                first(nmode) = k
+            end if
+            slot(k) = j
+        end do
+        ! source= with a vector subscript gets the lower bound 0 from gfortran.
+        allocate (m(nmode), n(nmode))
+        m = row_m(first(1:nmode))
+        n = row_n(first(1:nmode))
+
+    contains
+
+        logical function same_mode(j)
+            integer, intent(in) :: j
+
+            same_mode = .false.
+            if (j <= nmode) same_mode = row_m(first(j)) == row_m(k) .and. &
+                                        row_n(first(j)) == row_n(k)
+        end function same_mode
+    end subroutine collect_modes
 
     !> One mode row as (rmnc, zmns, vmns, bmnc, rmns, zmnc, vmnc, bmns); the
     !! asymmetric four are zero in a six-column file.
