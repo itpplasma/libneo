@@ -22,7 +22,8 @@ module field_spectre
     use spectre_reader, only: spectre_data_t, load_spectre
     use spectre_basis, only: spectre_vecpot_t, eval_spectre_vector_potential, &
                              eval_spectre_toroidal_flux_fraction
-    use libneo_coordinates, only: make_spectre_coordinate_system, &
+    use libneo_coordinates, only: coordinate_system_t, &
+                                  make_spectre_coordinate_system, &
                                   spectre_coordinate_system_t, &
                                   validate_spectre_chart
 
@@ -81,6 +82,11 @@ contains
 
         call locate_volume(self%data%Mvol, x(1), lvol, s)
         call eval_spectre_vector_potential(self%data, lvol, s, x(2), x(3), av)
+        if (x(1) == 0.0_dp) then
+            call evaluate_axis(self%coords, x, av, Acov, hcov, Bmod)
+            if (present(sqgBctr)) sqgBctr = 0.0_dp
+            return
+        end if
         call self%coords%metric_tensor(x, g, ginv, sqrtg)
 
         sqgB(1) = av%dAzt(2) - av%dAth(3)
@@ -96,6 +102,32 @@ contains
 
         if (present(sqgBctr)) sqgBctr = sqgB
     end subroutine spectre_evaluate
+
+    !> The limit of B = sqrtg B^i e_i/sqrtg on the axis, where sqrtg, e_theta, sqrtg B^rho
+    !> and sqrtg B^zeta vanish like rho_g, from their derivatives by rho_g. That of e_theta
+    !> is e_rho a quarter turn further.
+    subroutine evaluate_axis(coords, x, av, Acov, hcov, Bmod)
+        use math_constants, only: TWOPI
+        class(coordinate_system_t), intent(in) :: coords
+        real(dp), intent(in) :: x(3)
+        type(spectre_vecpot_t), intent(in) :: av
+        real(dp), intent(out) :: Acov(3), hcov(3), Bmod
+
+        real(dp) :: e(3, 3), e_turned(3, 3), dsqrtg, B(3)
+
+        call coords%covariant_basis(x, e)
+        call coords%covariant_basis([x(1), x(2) + 0.25_dp*TWOPI, x(3)], e_turned)
+        dsqrtg = abs(dot_product(e(:, 3), &
+                                 [e(2, 1)*e_turned(3, 1) - e(3, 1)*e_turned(2, 1), &
+                                  e(3, 1)*e_turned(1, 1) - e(1, 1)*e_turned(3, 1), &
+                                  e(1, 1)*e_turned(2, 1) - e(2, 1)*e_turned(1, 1)]))
+        B = (ds_drho*(av%d2Azt(2) - av%d2Ath(3))*e(:, 1) &
+             - ds_drho*av%dAzt(1)*e_turned(:, 1) &
+             + ds_drho**2*av%d2Ath(1)*e(:, 3))/dsqrtg
+        Bmod = norm2(B)
+        Acov = [0.0_dp, av%Ath, av%Azt]
+        hcov = matmul(B, e)/Bmod
+    end subroutine evaluate_axis
 
     subroutine spectre_evaluate_der(self, x, hcov, Bmod, sqgBctr, sqrtg, dhcov, dBmod)
         !> Field quantities and the analytic x-derivatives of covariant h and |B|:

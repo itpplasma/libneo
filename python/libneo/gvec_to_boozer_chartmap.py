@@ -115,7 +115,7 @@ def convert_gvec_to_chartmap(
     nfp = int(state.nfp)
     phi_period = TWOPI / nfp
 
-    rho_grid = np.linspace(1.0e-3, 1.0, nrho)
+    rho_grid = np.linspace(0.0, 1.0, nrho)
     s = np.linspace(rho_grid[0] ** 2, 1.0, nrho)
     rho_profile = np.sqrt(s)
     theta_geom = np.linspace(0.0, TWOPI, ntheta, endpoint=False)

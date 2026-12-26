@@ -20,14 +20,10 @@ def build_chartmap_grid(
     ntheta: int,
     zeta: np.ndarray,
     num_field_periods: int,
-    rho_min: float = 1e-6,
+    rho_min: float = 0.0,
     rho_max: float = 1.0,
 ) -> ChartmapGrid:
-    """Build a chartmap grid with given dimensions and rho range.
-
-    The default rho_min=1e-6 avoids the magnetic axis singularity where the
-    covariant basis becomes degenerate (e_theta -> 0 as rho -> 0).
-    """
+    """Build a chartmap grid with given dimensions and rho range."""
     if nrho < 2 or ntheta < 2:
         raise ValueError("nrho and ntheta must be >= 2")
     if num_field_periods < 1:
