@@ -80,6 +80,8 @@ module boozer_hybrid
     integer, parameter :: ROW_FULL0 = 1, ROW_FULL1 = 2, ROW_HALF0 = 3, ROW_HALF1 = 4
     real(dp), parameter :: TWOPI = 8.0_dp*atan(1.0_dp)
     complex(dp), parameter :: IU = (0.0_dp, 1.0_dp)
+    !> Points of the angle grid whose phases are held at a time.
+    integer, parameter :: BLOCK = 64
 
     !> Primaries of one wout file and the static tables of the transform.
     type :: boozer_hybrid_t
@@ -125,7 +127,6 @@ module boozer_hybrid
         real(dp), allocatable :: x(:, :), lam(:), f(:, :), jac(:, :, :)
         real(dp), allocatable :: nu(:), nut(:), nup(:), thb(:), phb(:), dj(:)
         real(dp), allocatable :: nuc(:), nutc(:), nupc(:)
-        complex(dp), allocatable :: em(:, :), en(:, :)
         !> spec(1:6, k): bmnc, bmns, numnc, numns, gradsmnc, gradsmns
         real(dp), allocatable :: spec(:, :)
         !> Jacobian routes: density u = sqrt(g)_V (B^2), its Jacobian ju with
@@ -803,7 +804,6 @@ contains
         if (present(with_spectrum)) then
             if (.not. with_spectrum) return
         end if
-        call phase_tables(h, sv)
         allocate (sv%spec(NSPEC, h%mnboz))
         call project(h, sv, reshape([sv%dj*sv%f(1, :), sv%dj*sv%nu, sv%dj*sv%f(4, :)], &
                                     [npt, 3]), sv%spec)
@@ -840,7 +840,6 @@ contains
         do j = 1, 5
             u(:, j) = sv%dj*u(:, j)
         end do
-        if (.not. allocated(sv%em)) call phase_tables(h, sv)
         call project(h, sv, u, spec)
         allocate (et(size(theta), 0:h%mboz - 1))
         allocate (ep(-h%nboz:h%nboz, size(phi)))
@@ -884,103 +883,110 @@ contains
         f = real(matmul(matmul(et, c), ep), dp)
     end subroutine resample_vmec
 
-    subroutine phase_tables(h, sv)
+    !> cos(m theta_B) and sin(m theta_B), m = 0..mboz-1, of the points
+    !> first..first+n-1 and for their phi_B the real waves cos(k N phi_B),
+    !> k = 0..nboz, and -sin(k N phi_B), k = 1..nboz.
+    subroutine phase_block(h, sv, first, n, cm, sm, waves)
         type(boozer_hybrid_t), intent(in) :: h
-        type(hybrid_surface_t), intent(inout) :: sv
-        complex(dp), allocatable :: e1(:)
-        integer :: m, n, npt
+        type(hybrid_surface_t), intent(in) :: sv
+        integer, intent(in) :: first, n
+        real(dp), intent(out) :: cm(:, 0:), sm(:, 0:), waves(:, 0:)
+        integer :: k, nb
 
-        npt = h%nt*h%np
-        allocate (sv%em(0:h%mboz - 1, npt), sv%en(npt, -h%nboz:h%nboz), e1(npt))
-        e1 = exp(IU*sv%thb)
-        sv%em(0, :) = (1.0_dp, 0.0_dp)
-        do m = 1, h%mboz - 1
-            sv%em(m, :) = sv%em(m - 1, :)*e1
+        nb = h%nboz
+        cm(:n, 0) = 1.0_dp
+        sm(:n, 0) = 0.0_dp
+        if (h%mboz > 1) then
+            cm(:n, 1) = cos(sv%thb(first:first + n - 1))
+            sm(:n, 1) = sin(sv%thb(first:first + n - 1))
+        end if
+        do k = 2, h%mboz - 1
+            cm(:n, k) = cm(:n, k - 1)*cm(:n, 1) - sm(:n, k - 1)*sm(:n, 1)
+            sm(:n, k) = sm(:n, k - 1)*cm(:n, 1) + cm(:n, k - 1)*sm(:n, 1)
         end do
-        e1 = exp(-IU*real(h%nfp, dp)*sv%phb)
-        sv%en(:, 0) = (1.0_dp, 0.0_dp)
-        do n = 1, h%nboz
-            sv%en(:, n) = sv%en(:, n - 1)*e1
-            sv%en(:, -n) = conjg(sv%en(:, n))
+        waves(:n, 0) = 1.0_dp
+        if (nb < 1) return
+        waves(:n, 1) = cos(real(h%nfp, dp)*sv%phb(first:first + n - 1))
+        waves(:n, nb + 1) = -sin(real(h%nfp, dp)*sv%phb(first:first + n - 1))
+        do k = 2, nb
+            waves(:n, k) = waves(:n, k - 1)*waves(:n, 1) - waves(:n, nb + k - 1)*waves(:n, nb + 1)
+            waves(:n, nb + k) = waves(:n, nb + k - 1)*waves(:n, 1) + waves(:n, k - 1)*waves(:n, nb + 1)
         end do
-    end subroutine phase_tables
+    end subroutine phase_block
 
-    !> a = w en. en(:, -n) = conjg(en(:, n)), so one real product with the columns
-    !> cos(n x), n = 0..nb, and sin(n x), n = 1..nb, gives all n with half the
-    !> operations of the complex one, which dominated the transform.
-    subroutine phase_product(w, en, nb, a)
+    !> Rows per dgemm call. The transform runs in a parallel loop over surfaces,
+    !> and OpenBLAS starts threads of its own above 2**18 multiplications.
+    pure integer function rows_per_call(nb)
         integer, intent(in) :: nb
-        complex(dp), intent(in) :: w(:, :), en(:, -nb:)
-        complex(dp), intent(out) :: a(:, -nb:)
-        real(dp), allocatable :: parts(:, :), waves(:, :), g(:, :)
-        integer :: n, r, p, last, block
 
-        r = size(w, 1)
-        block = product_block(r, nb)
-        allocate (parts(2*r, block), waves(block, 0:2*nb), g(2*r, 0:2*nb))
-        g = 0.0_dp
-        do p = 1, size(w, 2), block
-            last = min(block, size(w, 2) - p + 1)
-            parts(:r, :last) = real(w(:, p:p + last - 1), dp)
-            parts(r + 1:, :last) = aimag(w(:, p:p + last - 1))
-            call wave_table(en(p:p + last - 1, :), nb, waves)
-            call dgemm('N', 'N', 2*r, 2*nb + 1, last, 1.0_dp, parts, 2*r, waves, block, &
-                       1.0_dp, g, 2*r)
+        rows_per_call = max(1, 2**18/(BLOCK*(2*nb + 1)))
+    end function rows_per_call
+
+    !> g = g + parts^T waves for n points.
+    subroutine add_products(n, rows, nb, parts, waves, g)
+        integer, intent(in) :: n, rows, nb
+        real(dp), intent(in) :: parts(BLOCK, rows), waves(BLOCK, 0:2*nb)
+        real(dp), intent(inout) :: g(rows, 0:2*nb)
+        integer :: i, chunk
+
+        chunk = rows_per_call(nb)
+        do i = 1, rows, chunk
+            call dgemm('T', 'N', min(chunk, rows - i + 1), 2*nb + 1, n, 1.0_dp, &
+                       parts(1, i), BLOCK, waves, BLOCK, 1.0_dp, g(i, 0), rows)
         end do
+    end subroutine add_products
+
+    !> q = waves g^T for n points.
+    subroutine transposed_products(n, rows, nb, waves, g, q)
+        integer, intent(in) :: n, rows, nb
+        real(dp), intent(in) :: waves(BLOCK, 0:2*nb), g(rows, 0:2*nb)
+        real(dp), intent(out) :: q(BLOCK, rows)
+        integer :: i, chunk
+
+        chunk = rows_per_call(nb)
+        do i = 1, rows, chunk
+            call dgemm('N', 'T', n, min(chunk, rows - i + 1), 2*nb + 1, 1.0_dp, &
+                       waves, BLOCK, g(i, 0), rows, 0.0_dp, q(1, i), BLOCK)
+        end do
+    end subroutine transposed_products
+
+    !> Sums over the points of w exp(-i n N phi_B), n = -nb..nb, from the products g
+    !> of the real parts (first half of the rows) and imaginary parts of w with the
+    !> real waves. The conjugate waves of n and -n halve the operations.
+    subroutine complex_sums(g, nb, a)
+        integer, intent(in) :: nb
+        real(dp), intent(in) :: g(:, 0:)
+        complex(dp), intent(out) :: a(:, -nb:)
+        integer :: n, r
+
+        r = size(a, 1)
         a(:, 0) = cmplx(g(:r, 0), g(r + 1:, 0), dp)
         do n = 1, nb
             a(:, n) = cmplx(g(:r, n) - g(r + 1:, nb + n), g(r + 1:, n) + g(:r, nb + n), dp)
             a(:, -n) = cmplx(g(:r, n) + g(r + 1:, nb + n), g(r + 1:, n) - g(:r, nb + n), dp)
         end do
-    end subroutine phase_product
+    end subroutine complex_sums
 
-    !> q = a en^T with the same real product.
-    subroutine phase_product_transposed(a, en, nb, q)
+    !> Transpose of complex_sums: q = sum_n a_n exp(-i n N phi_B) is waves g^T.
+    subroutine real_sums(a, nb, g)
         integer, intent(in) :: nb
-        complex(dp), intent(in) :: a(:, -nb:), en(:, -nb:)
-        complex(dp), intent(out) :: q(:, :)
-        real(dp), allocatable :: parts(:, :), waves(:, :), g(:, :)
+        complex(dp), intent(in) :: a(:, -nb:)
+        real(dp), intent(out) :: g(:, 0:)
         complex(dp) :: z(size(a, 1))
-        integer :: n, r, p, last, block
+        integer :: n, r
 
         r = size(a, 1)
-        block = product_block(r, nb)
-        allocate (parts(2*r, 0:2*nb), waves(block, 0:2*nb), g(2*r, block))
-        parts(:r, 0) = real(a(:, 0), dp)
-        parts(r + 1:, 0) = aimag(a(:, 0))
+        g(:r, 0) = real(a(:, 0), dp)
+        g(r + 1:, 0) = aimag(a(:, 0))
         do n = 1, nb
             z = a(:, n) + a(:, -n)
-            parts(:r, n) = real(z, dp)
-            parts(r + 1:, n) = aimag(z)
+            g(:r, n) = real(z, dp)
+            g(r + 1:, n) = aimag(z)
             z = IU*(a(:, n) - a(:, -n))
-            parts(:r, nb + n) = real(z, dp)
-            parts(r + 1:, nb + n) = aimag(z)
+            g(:r, nb + n) = real(z, dp)
+            g(r + 1:, nb + n) = aimag(z)
         end do
-        do p = 1, size(en, 1), block
-            last = min(block, size(en, 1) - p + 1)
-            call wave_table(en(p:p + last - 1, :), nb, waves)
-            call dgemm('N', 'T', 2*r, last, 2*nb + 1, 1.0_dp, parts, 2*r, waves, block, &
-                       0.0_dp, g, 2*r)
-            q(:, p:p + last - 1) = cmplx(g(:r, :last), g(r + 1:, :last), dp)
-        end do
-    end subroutine phase_product_transposed
-
-    !> Points per dgemm call. The transform runs in a parallel loop over surfaces,
-    !> and OpenBLAS starts threads of its own above 2**18 multiplications.
-    pure integer function product_block(r, nb)
-        integer, intent(in) :: r, nb
-
-        product_block = max(1, 2**18/(2*r*(2*nb + 1)))
-    end function product_block
-
-    subroutine wave_table(en, nb, waves)
-        integer, intent(in) :: nb
-        complex(dp), intent(in) :: en(:, -nb:)
-        real(dp), intent(inout) :: waves(:, 0:)
-
-        waves(:size(en, 1), 0:nb) = real(en(:, 0:nb), dp)
-        waves(:size(en, 1), nb + 1:) = aimag(en(:, 1:nb))
-    end subroutine wave_table
+    end subroutine real_sums
 
     !> Mode weight of the quadrature: 2/npt, 1/npt for (0, 0), 0 for n /= 0 of
     !> an axisymmetric file.
@@ -993,43 +999,70 @@ contains
         if (h%axisym .and. h%xn_b(k) /= 0) mode_weight = 0.0_dp
     end function mode_weight
 
-    !> S_k(m, n) = sum_p u_pk exp(i m theta_B) exp(-i n N phi_B) for the three
-    !> projected fields k (|B| D, nu D, |grad s| D) in one product, and their
-    !> cos/sin parts spec(2k-1:2k, :).
+    !> a_k(m, n) = sum_p (v_pk + i m vm_pk) exp(i m theta_B) exp(-i n N phi_B); the
+    !> rows of a are m = 0..mboz-1 of field 1, then of field 2, and so on. The phases
+    !> of a few points at a time stay in the cache.
+    subroutine moments(h, sv, v, a, vm)
+        type(boozer_hybrid_t), intent(in) :: h
+        type(hybrid_surface_t), intent(in) :: sv
+        real(dp), intent(in) :: v(:, :)
+        complex(dp), intent(out) :: a(:, -h%nboz:)
+        real(dp), intent(in), optional :: vm(:, :)
+        real(dp), allocatable :: cm(:, :), sm(:, :), waves(:, :), parts(:, :), g(:, :)
+        real(dp) :: mv(BLOCK)
+        integer :: k, m, r, row, first, last, n
+
+        r = size(v, 2)*h%mboz
+        allocate (cm(BLOCK, 0:h%mboz - 1), sm(BLOCK, 0:h%mboz - 1))
+        allocate (waves(BLOCK, 0:2*h%nboz), parts(BLOCK, 2*r), g(2*r, 0:2*h%nboz))
+        g = 0.0_dp
+        mv = 0.0_dp
+        do first = 1, size(v, 1), BLOCK
+            last = min(first + BLOCK - 1, size(v, 1))
+            n = last - first + 1
+            call phase_block(h, sv, first, n, cm, sm, waves)
+            row = 0
+            do k = 1, size(v, 2)
+                do m = 0, h%mboz - 1
+                    row = row + 1
+                    if (present(vm)) mv(:n) = real(m, dp)*vm(first:last, k)
+                    parts(:n, row) = v(first:last, k)*cm(:n, m) - mv(:n)*sm(:n, m)
+                    parts(:n, r + row) = v(first:last, k)*sm(:n, m) + mv(:n)*cm(:n, m)
+                end do
+            end do
+            call add_products(n, 2*r, h%nboz, parts, waves, g)
+        end do
+        call complex_sums(g, h%nboz, a)
+    end subroutine moments
+
+    !> cos/sin parts spec(2k-1:2k, :) of the moments of the projected fields k
+    !> (|B| D, nu D, |grad s| D).
     subroutine project(h, sv, u, spec)
         type(boozer_hybrid_t), intent(in) :: h
         type(hybrid_surface_t), intent(in) :: sv
         real(dp), intent(in) :: u(:, :)
         real(dp), intent(out) :: spec(:, :)
-        complex(dp), allocatable :: w(:, :), sm(:, :)
-        integer :: k, m, mb, nf
+        complex(dp), allocatable :: a(:, :)
 
-        mb = h%mboz
-        nf = size(u, 2)
-        allocate (w(nf*mb, h%nt*h%np), sm(nf*mb, -h%nboz:h%nboz))
-        do k = 1, nf
-            do m = 0, mb - 1
-                w((k - 1)*mb + m + 1, :) = sv%em(m, :)*u(:, k)
-            end do
-        end do
-        call phase_product(w, sv%en, h%nboz, sm)
-        do k = 1, nf
-            call select_modes(h, sm((k - 1)*mb + 1:k*mb, :), spec(2*k - 1, :), spec(2*k, :))
-        end do
+        allocate (a(size(u, 2)*h%mboz, -h%nboz:h%nboz))
+        call moments(h, sv, u, a)
+        call select_modes(h, a, spec)
     end subroutine project
 
-    subroutine select_modes(h, sm, fc, fs)
+    subroutine select_modes(h, a, spec)
         type(boozer_hybrid_t), intent(in) :: h
-        complex(dp), intent(in) :: sm(0:, -h%nboz:)
-        real(dp), intent(out) :: fc(:), fs(:)
-        integer :: k
+        complex(dp), intent(in) :: a(:, -h%nboz:)
+        real(dp), intent(out) :: spec(:, :)
+        integer :: i, k
         complex(dp) :: z
 
-        do k = 1, h%mnboz
-            z = mode_weight(h, k)*sm(h%xm_b(k), h%xn_b(k)/h%nfp)
-            fc(k) = real(z)
-            fs(k) = aimag(z)
-            if (h%xm_b(k) == 0 .and. h%xn_b(k) == 0) fs(k) = 0.0_dp
+        do i = 1, h%mnboz
+            do k = 1, size(spec, 1)/2
+                z = mode_weight(h, i)*a((k - 1)*h%mboz + h%xm_b(i) + 1, h%xn_b(i)/h%nfp)
+                spec(2*k - 1, i) = real(z)
+                spec(2*k, i) = aimag(z)
+                if (h%xm_b(i) == 0 .and. h%xn_b(i) == 0) spec(2*k, i) = 0.0_dp
+            end do
         end do
     end subroutine select_modes
 
@@ -1041,28 +1074,16 @@ contains
         type(hybrid_surface_t), intent(in) :: sv
         real(dp), intent(in) :: u(:, :), u_d(:, :), thb_d(:), phb_d(:)
         real(dp), intent(out) :: spec_d(:, :)
-        complex(dp), allocatable :: w1(:, :), w2(:, :), a1(:, :), a2(:, :)
-        integer :: k, m, n, mb
+        complex(dp), allocatable :: a(:, :), an(:, :)
+        integer :: n
 
-        mb = h%mboz
-        allocate (w1(3*mb, h%nt*h%np), w2(3*mb, h%nt*h%np))
-        allocate (a1(3*mb, -h%nboz:h%nboz), a2(3*mb, -h%nboz:h%nboz))
-        do k = 1, 3
-            do m = 0, mb - 1
-                w1((k - 1)*mb + m + 1, :) = sv%em(m, :)*cmplx(u_d(:, k), &
-                                            real(m, dp)*u(:, k)*thb_d, kind=dp)
-            end do
-            w2((k - 1)*mb + 1:k*mb, :) = sv%em*spread(u(:, k)*phb_d, 1, mb)
-        end do
-        call phase_product(w1, sv%en, h%nboz, a1)
-        call phase_product(w2, sv%en, h%nboz, a2)
+        allocate (a(3*h%mboz, -h%nboz:h%nboz), an(3*h%mboz, -h%nboz:h%nboz))
+        call moments(h, sv, u_d, a, u*spread(thb_d, 2, 3))
+        call moments(h, sv, u*spread(phb_d, 2, 3), an)
         do n = -h%nboz, h%nboz
-            a1(:, n) = a1(:, n) - IU*real(n*h%nfp, dp)*a2(:, n)
+            a(:, n) = a(:, n) - IU*real(n*h%nfp, dp)*an(:, n)
         end do
-        do k = 1, 3
-            call select_modes(h, a1((k - 1)*mb + 1:k*mb, :), spec_d(2*k - 1, :), &
-                              spec_d(2*k, :))
-        end do
+        call select_modes(h, a, spec_d)
     end subroutine project_jvp
 
     !> Adjoint of project: cotangents of the integrands (ub) and of the angles
@@ -1073,39 +1094,50 @@ contains
         real(dp), intent(in) :: u(:, :), spec_b(:, :)
         real(dp), intent(out) :: ub(:, :)
         real(dp), intent(inout) :: thbb(:), phbb(:)
-        complex(dp), allocatable :: sb(:, :), sbn(:, :), q(:, :), qn(:, :)
+        complex(dp), allocatable :: sb(:, :)
+        real(dp), allocatable :: cm(:, :), sm(:, :), waves(:, :)
+        real(dp), allocatable :: g(:, :), gn(:, :), q(:, :), qn(:, :)
         complex(dp) :: z
-        real(dp) :: rm(0:h%mboz - 1)
-        integer :: i, k, m, n, p, mb, r
+        integer :: i, k, m, n, r, row, first, last
 
-        mb = h%mboz
-        allocate (sb(3*mb, -h%nboz:h%nboz), sbn(3*mb, -h%nboz:h%nboz))
-        allocate (q(3*mb, h%nt*h%np), qn(3*mb, h%nt*h%np))
+        r = 3*h%mboz
+        allocate (sb(r, -h%nboz:h%nboz))
         sb = (0.0_dp, 0.0_dp)
         do k = 1, 3
             do i = 1, h%mnboz
                 z = mode_weight(h, i)*cmplx(spec_b(2*k - 1, i), -spec_b(2*k, i), kind=dp)
                 if (h%xm_b(i) == 0 .and. h%xn_b(i) == 0) &
                     z = mode_weight(h, i)*spec_b(2*k - 1, i)
-                r = (k - 1)*mb + h%xm_b(i) + 1
-                sb(r, h%xn_b(i)/h%nfp) = sb(r, h%xn_b(i)/h%nfp) + z
+                row = (k - 1)*h%mboz + h%xm_b(i) + 1
+                sb(row, h%xn_b(i)/h%nfp) = sb(row, h%xn_b(i)/h%nfp) + z
             end do
         end do
+        allocate (g(2*r, 0:2*h%nboz), gn(2*r, 0:2*h%nboz))
+        call real_sums(sb, h%nboz, g)
         do n = -h%nboz, h%nboz
-            sbn(:, n) = -IU*real(n*h%nfp, dp)*sb(:, n)
+            sb(:, n) = -IU*real(n*h%nfp, dp)*sb(:, n)
         end do
-        call phase_product_transposed(sb, sv%en, h%nboz, q)
-        call phase_product_transposed(sbn, sv%en, h%nboz, qn)
-        do m = 0, mb - 1
-            rm(m) = real(m, dp)
-        end do
-        do k = 1, 3
-            do p = 1, h%nt*h%np
-                associate (qk => q((k - 1)*mb + 1:k*mb, p), qnk => qn((k - 1)*mb + 1:k*mb, p))
-                    ub(p, k) = real(sum(sv%em(:, p)*qk))
-                    thbb(p) = thbb(p) - u(p, k)*aimag(sum(rm*sv%em(:, p)*qk))
-                    phbb(p) = phbb(p) + u(p, k)*real(sum(sv%em(:, p)*qnk))
-                end associate
+        call real_sums(sb, h%nboz, gn)
+        allocate (cm(BLOCK, 0:h%mboz - 1), sm(BLOCK, 0:h%mboz - 1))
+        allocate (waves(BLOCK, 0:2*h%nboz), q(BLOCK, 2*r), qn(BLOCK, 2*r))
+        ub = 0.0_dp
+        do first = 1, size(u, 1), BLOCK
+            last = min(first + BLOCK - 1, size(u, 1))
+            n = last - first + 1
+            call phase_block(h, sv, first, n, cm, sm, waves)
+            call transposed_products(n, 2*r, h%nboz, waves, g, q)
+            call transposed_products(n, 2*r, h%nboz, waves, gn, qn)
+            row = 0
+            do k = 1, 3
+                do m = 0, h%mboz - 1
+                    row = row + 1
+                    ub(first:last, k) = ub(first:last, k) &
+                        + cm(:n, m)*q(:n, row) - sm(:n, m)*q(:n, r + row)
+                    thbb(first:last) = thbb(first:last) - real(m, dp)*u(first:last, k) &
+                        *(cm(:n, m)*q(:n, r + row) + sm(:n, m)*q(:n, row))
+                    phbb(first:last) = phbb(first:last) + u(first:last, k) &
+                        *(cm(:n, m)*qn(:n, row) - sm(:n, m)*qn(:n, r + row))
+                end do
             end do
         end do
     end subroutine project_vjp
