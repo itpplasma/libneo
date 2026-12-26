@@ -21,17 +21,16 @@ module boozer_chartmap
 
 contains
 
-    subroutine load_boozer_from_chartmap(filename, rk_only)
+    subroutine load_boozer_from_chartmap(filename)
         !> Parse an extended chartmap NetCDF file and build the module-level
         !> Boozer batch splines from it.
         character(len=*), intent(in) :: filename
-        logical, intent(in), optional :: rk_only
 
         type(boozer_chartmap_data_t) :: d
 
         call read_boozer_chartmap(filename, d)
         call build_boozer_from_chartmap(d, chartmap_radial_spline_order, &
-            chartmap_angular_spline_order, rk_only)
+            chartmap_angular_spline_order)
         print *, 'Loaded Boozer splines from chartmap: ', trim(filename)
     end subroutine load_boozer_from_chartmap
 
@@ -81,8 +80,8 @@ contains
         ! the m=0 limit: theta-independent geometry from the exact VMEC axis
         ! curve (no flux surface exists at s=0). boozer_to_vmec
         ! and splint_boozer_coord are singular at s=0, so the toroidal angle and
-        ! the field profiles are taken at the regular limit s_axis_eval (the
-        ! Boozer-data spline floor), while the axis position is exact.
+        ! the field profiles are taken at s_axis_eval and continued linearly in s
+        ! to the axis, while the axis position is exact.
         real(dp), parameter :: rho_min = 0.0_dp
         real(dp), parameter :: s_axis_eval = 1.0e-6_dp
         real(dp), allocatable :: rho_arr(:), s_arr(:), theta_arr(:), zeta_arr(:)
@@ -128,6 +127,7 @@ contains
                                      B_phi_val, dB_phi, d2B_phi, &
                                      Bmod_val, dBmod, d2Bmod, &
                                      B_r_val, dB_r, d2B_r)
+            if (i_rho == 1) A_phi_arr(1) = A_phi_arr(1) - s_axis_eval*dA_phi_ds
             s = max(rho_arr(i_rho)**2, s_axis_eval)
             call splint_boozer_coord(s, 0.0_dp, 0.0_dp, 0, &
                                      A_theta_dum, A_phi_dum, dA_theta_ds, &
@@ -136,6 +136,10 @@ contains
                                      B_phi_arr(i_rho), dB_phi, d2B_phi, &
                                      Bmod_val, dBmod, d2Bmod, &
                                      B_r_val, dB_r, d2B_r)
+            if (i_rho == 1) then
+                B_theta_arr(1) = B_theta_arr(1) - s_axis_eval*dB_theta
+                B_phi_arr(1) = B_phi_arr(1) - s_axis_eval*dB_phi
+            end if
         end do
 
         ! Axis slice (rho=0): the exact magnetic axis is m=0, theta-independent.
