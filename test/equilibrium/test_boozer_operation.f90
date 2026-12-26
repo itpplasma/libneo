@@ -26,7 +26,7 @@ program test_boozer_operation
     !> xm, xn, s, then the state rmnc, zmns, lmns, iotas, phiedge
     real(dp), allocatable, target :: fixed(:), x(:), xd(:), xb(:), zero(:), work(:)
     real(dp), target :: y(NY), yd(NY), yb(NY), unused(NY)
-    real(dp) :: left, right
+    real(dp) :: left, right, scale
     integer :: nx, nfix, code
     integer, parameter :: OFFSET(7) = [0, MNBOZ*NSURF, 2*MNBOZ*NSURF, 3*MNBOZ*NSURF, &
                                        3*MNBOZ*NSURF + NSURF, 3*MNBOZ*NSURF + 2*NSURF, NY]
@@ -54,8 +54,10 @@ program test_boozer_operation
     call check(code == 0, 'vjp: '//trim(message))
     left = dot_product(yb, yd)
     right = dot_product(xb, xd)
-    print '(a,es9.2)', 'adjoint identity ', abs(left - right)/abs(left)
-    call check(abs(left - right) < 1.0e-11_dp*abs(left), 'adjoint identity')
+    ! Both sums can cancel for a random yb, so the rounding error is relative to the norms.
+    scale = max(norm2(yb)*norm2(yd), norm2(xb)*norm2(xd))
+    print '(a,2es9.2)', 'adjoint identity ', abs(left - right)/scale, abs(left)/scale
+    call check(abs(left - right) < 1.0e-16_dp*scale, 'adjoint identity')
 
     call check_rejected()
     call check_registry()
