@@ -1014,13 +1014,15 @@ contains
         call resolve_axis_healing_mode(healing, boundary)
         if (healing == 'smooth') call hybrid_smooth_axis(h, filename)
         call setup_hybrid_aphi(h)
-        theta_v = nodes_of(n_theta_B - 1, h_theta_B)
-        phi_v = nodes_of(n_phi_B - 1, h_phi_B)
+        allocate (theta_v(n_theta_B - 1), phi_v(n_phi_B - 1))
+        theta_v = [(real(i - 1, dp)*h_theta_B, i=1, n_theta_B - 1)]
+        phi_v = [(real(i - 1, dp)*h_phi_B, i=1, n_phi_B - 1)]
         call refine_angles(h)
         nt = n_theta_B - 1
         np = n_phi_B - 1
-        theta = nodes_of(nt, h_theta_B)
-        phi = nodes_of(np, h_phi_B)
+        allocate (theta(nt), phi(np))
+        theta = [(real(i - 1, dp)*h_theta_B, i=1, nt)]
+        phi = [(real(i - 1, dp)*h_phi_B, i=1, np)]
         if (allocated(s_Bcovar_tp_B)) deallocate (s_Bcovar_tp_B)
         allocate (s_Bcovar_tp_B(2, ns_s_B + 1, ns_B))
         s_Bcovar_tp_B = 0.0_dp
@@ -1049,17 +1051,6 @@ contains
         end do
 
     contains
-
-        pure function nodes_of(n, h) result(x)
-            integer, intent(in) :: n
-            real(dp), intent(in) :: h
-            real(dp) :: x(n)
-            integer :: k
-
-            do k = 1, n
-                x(k) = real(k - 1, dp)*h
-            end do
-        end function nodes_of
 
         !> One flux surface of all grids. Every working array is local to the call.
         subroutine sample_surface(i)
@@ -1615,7 +1606,7 @@ contains
 
         periodic = [.false., .true., .true.]
 
-        y_batch = delt_delp_V_grid
+        allocate (y_batch, source=delt_delp_V_grid)
         call construct_batch_splines_3d(x_min, x_max, y_batch, order, periodic, &
                                         delt_delp_V_batch_spline)
         delt_delp_V_batch_spline_ready = .true.
@@ -1631,7 +1622,8 @@ contains
                 delt_delp_B_batch_spline_ready = .false.
             end if
 
-            y_batch = delt_delp_B_grid
+            deallocate (y_batch)
+            allocate (y_batch, source=delt_delp_B_grid)
             call construct_batch_splines_3d(x_min, x_max, y_batch, order, periodic, &
                                             delt_delp_B_batch_spline)
             delt_delp_B_batch_spline_ready = .true.
