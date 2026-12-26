@@ -38,17 +38,17 @@
     "fortio": {
       "flake": false,
       "locked": {
-        "lastModified": 1798311574,
-        "narHash": "sha256-H3TvHFZiv5m3CEM861JaINWWfPRyViGnOzZ5k50gPaM=",
+        "lastModified": 1798315601,
+        "narHash": "sha256-TkdDwXNU7wy4C2V6e0t7set/MGXmOTdxFTDDqXBVJMo=",
         "owner": "lazy-fortran",
         "repo": "fortio",
-        "rev": "6b1e785ced25b5a54107530d5b0a3eaf6be9585b",
+        "rev": "724af6eefcbb590e057212edba73686b13f10061",
         "type": "github"
       },
       "original": {
         "owner": "lazy-fortran",
         "repo": "fortio",
-        "rev": "6b1e785ced25b5a54107530d5b0a3eaf6be9585b",
+        "rev": "724af6eefcbb590e057212edba73686b13f10061",
         "type": "github"
       }
     },
@@ -72,17 +72,17 @@
     "fortrt": {
       "flake": false,
       "locked": {
-        "lastModified": 1798312086,
-        "narHash": "sha256-t5BABHx/+W8uC7JXjyI0Wya65Jh8+zxFgcvVaoliv54=",
+        "lastModified": 1798315436,
+        "narHash": "sha256-s1XO5ec+xTZJbh4EDjLQm+/qg3owREdxQpkGLaxqBJY=",
         "owner": "lazy-fortran",
         "repo": "fortrt",
-        "rev": "017e8243131d073e1414f09434a7813697526bf7",
+        "rev": "47ae7ab105b1228c1b4d8feec47d11c43a0f17d2",
         "type": "github"
       },
       "original": {
         "owner": "lazy-fortran",
         "repo": "fortrt",
-        "rev": "017e8243131d073e1414f09434a7813697526bf7",
+        "rev": "47ae7ab105b1228c1b4d8feec47d11c43a0f17d2",
         "type": "github"
       }
     },
@@ -106,17 +106,17 @@
     "fortstd": {
       "flake": false,
       "locked": {
-        "lastModified": 1798312146,
-        "narHash": "sha256-DiseFI1eC6Ab38QjsPpMXFEyW1NbNeyXCZYRFVmsYTo=",
+        "lastModified": 1798315523,
+        "narHash": "sha256-1+evr8eZdLCGxH5H3C8DarvFzsDt6u6lhwFY6BGPo7Y=",
         "owner": "lazy-fortran",
         "repo": "fortstd",
-        "rev": "027cb91f3e700fb4a3239039b2e661872cb62a49",
+        "rev": "3976edc68dadd33e9f91423abbd62d7ad615d487",
         "type": "github"
       },
       "original": {
         "owner": "lazy-fortran",
         "repo": "fortstd",
-        "rev": "027cb91f3e700fb4a3239039b2e661872cb62a49",
+        "rev": "3976edc68dadd33e9f91423abbd62d7ad615d487",
         "type": "github"
       }
     },
