@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.22)
 
 # Basic project settings.
 set(CMAKE_USER_MAKE_RULES_OVERRIDE_Fortran ${CMAKE_CURRENT_SOURCE_DIR}/cmake/FlangAppleFrameworks.cmake)
-project(libneo)
+project(libneo LANGUAGES C)
 
 # Loaded first, so a consumer's copy (if any) stays the active one.
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/ItpDeps.cmake)

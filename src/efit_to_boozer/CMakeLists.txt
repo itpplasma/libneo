@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.22)
 set(CMAKE_DISABLE_IN_SOURCE_BUILD ON)
 
 # Basic project settings.
-project(efit_to_boozer)
+project(efit_to_boozer LANGUAGES Fortran)
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
