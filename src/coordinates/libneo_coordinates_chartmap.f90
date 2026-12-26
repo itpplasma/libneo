@@ -44,15 +44,10 @@ module libneo_coordinates_chartmap
     ! chartmap_invert_root_frac of a radial cell |dx/drho| (scale-correct on
     ! reactor-size charts). An edge root with a residual within
     ! chartmap_invert_edge_frac of a cell is CLAMPED_EDGE; a larger residual at
-    ! rho=1 is OUTSIDE. The edge fraction is 10 cm on a 2 m minor radius, so as a
-    ! root test it accepts the edge solve's held angles for a target centimetres off.
+    ! rho=1 is OUTSIDE.
     real(dp), parameter :: chartmap_invert_edge_frac = 0.05_dp
     real(dp), parameter :: chartmap_invert_root_frac = 1.0e-8_dp
     real(dp), parameter :: chartmap_invert_accept_tol = 1.0e-6_dp
-    ! Warm guesses with rho this close to 1 take the bracketed 1-D edge solve, which
-    ! cannot overshoot rho=1 (bracket [rho_lo, 1]); interior guesses take the 3-D
-    ! pseudo-Cartesian multiroot solve.
-    real(dp), parameter :: chartmap_invert_edge_band = 0.1_dp
 
     type, extends(coordinate_system_t) :: chartmap_coordinate_system_t
         type(BatchSplineData3D) :: spl_cart
@@ -91,10 +86,6 @@ module libneo_coordinates_chartmap
     type :: chartmap_invert_ctx_t
         class(chartmap_coordinate_system_t), pointer :: self => null()
         real(dp) :: x_target(3) = 0.0_dp
-        real(dp) :: zeta = 0.0_dp
-        real(dp) :: theta = 0.0_dp
-        real(dp) :: rho_lo = 0.0_dp
-        real(dp) :: zeta_period = TWOPI
     end type chartmap_invert_ctx_t
 
 contains
@@ -847,14 +838,11 @@ contains
     ! pseudo-Cartesian chart w = (X, Y, phi) = (rho cos theta, rho sin theta, phi),
     ! which is regular through the magnetic axis (the polar column dx/dtheta ~ rho
     ! makes det(Jc) -> 0 at rho = 0; the (X, Y) Jacobian stays finite). Solver
-    ! paths, the last three with fortnum:
+    ! paths, the last two with fortnum:
     !   - Newton steps from the guess for interior targets.
     !   - a 3-D multiroot_hybrid in w with the analytic Jacobian built from
-    !     covariant_basis. The callback rejects any rho > 1 trial (large residual)
-    !     so the line search cannot accept a clamped-edge point.
-    !   - if that fails and the warm guess is within an edge band of 1: a bracketed
-    !     1-D radial solve on [rho_lo, 1] along the guess angles, which classifies a
-    !     target past the edge as clamped.
+    !     covariant_basis. Beyond rho = 1 the map continues linearly along dx/drho, so
+    !     that a target past the edge has a root too. It is returned with rho = 1.
     !   - otherwise the cold multi-seed chartmap_invert_cart.
     ! geom_status is GEOMETRIC ONLY (located / clamped-edge / outside / no-root); it
     ! never encodes a confinement loss.
@@ -892,19 +880,6 @@ contains
         call keep_best(u_try, res_try, u, res_best, have_root)
         if (converged) go to 100
 
-        ! The 3-D solve cannot reach a target past the edge. The radial solve pins
-        ! it at rho = 1, and within the clamped-edge band the cold multi-seed cannot
-        ! do better and would only cost time on every gyro-excursion past the edge.
-        if (u_guess(1) >= 1.0_dp - chartmap_invert_edge_band) then
-            call chartmap_invert_edge_1d(self, x, u_guess, u_try, res_try, converged)
-            call keep_best(u_try, res_try, u, res_best, have_root)
-            if (converged) go to 100
-            if (u(1) >= 1.0_dp) then
-                if (res_best < chartmap_invert_edge_frac*chartmap_radial_scale(self, u)) &
-                    go to 100
-            end if
-        end if
-
         call chartmap_invert_cold(self, x, u_try, res_try, converged)
         call keep_best(u_try, res_try, u, res_best, have_root)
 
@@ -915,7 +890,6 @@ contains
             return
         end if
 
-        u(1) = min(max(u(1), 0.0_dp), 1.0_dp)
         call wrap_angles
 
         rscale = chartmap_radial_scale(self, u)
@@ -949,7 +923,6 @@ contains
 
         integer, parameter :: MAX_STEPS = 6
         real(dp), parameter :: LAST_STEP = 1.0e-7_dp
-        real(dp), parameter :: RHO_MAX = 1.0_dp - chartmap_invert_edge_band
         real(dp) :: w(3), dw(3), xc(3), e_cov(3, 3), jw(3, 3), residual(3), cth, sth
         integer :: step
         logical :: solved
@@ -959,7 +932,7 @@ contains
         if (self%has_spl_rz) w(3) = atan2(x(2), x(1))
         do step = 1, MAX_STEPS
             call chartmap_w_to_u(w, u)
-            if (.not. u(1) < RHO_MAX) return
+            if (.not. u(1) < 1.0_dp) return
             call chartmap_eval_cart_der(self, u, xc, e_cov)
             call chartmap_pseudocart_basis(u, e_cov, jw, cth, sth)
             residual = x - xc
@@ -968,7 +941,7 @@ contains
             w = w + dw
             if (maxval(abs(dw)) < LAST_STEP) then
                 call chartmap_w_to_u(w, u)
-                located = u(1) < RHO_MAX
+                located = u(1) < 1.0_dp
                 return
             end if
         end do
@@ -987,49 +960,6 @@ contains
         end if
     end subroutine keep_best
 
-    ! Bracketed 1-D edge solve along the seeded ray: hold (theta, phi) at the
-    ! warm-guess values and solve the scalar radial residual for rho with the bracket
-    ! [rho_lo, 1] enforced so the radius cannot overshoot past 1. The driver is
-    ! fortnum's multiroot_hybrid at n = 1 (Newton + line search on the single radial
-    ! variable); the analytic 1x1 Jacobian is the outward radial sensitivity from one
-    ! covariant_basis call (no finite differences). The bracket lives in the
-    ! callback: a trial rho > 1 is penalized (large outward residual) so the line
-    ! search backtracks, and rho < rho_lo is clamped, so a marker leaving the plasma
-    ! stalls cleanly on the clamped edge instead of running away.
-    subroutine chartmap_invert_edge_1d(self, x, u_guess, u, res_norm, converged)
-        class(chartmap_coordinate_system_t), intent(in), target :: self
-        real(dp), intent(in) :: x(3)
-        real(dp), intent(in) :: u_guess(3)
-        real(dp), intent(out) :: u(3)
-        real(dp), intent(out) :: res_norm
-        logical, intent(out) :: converged
-
-        type(chartmap_invert_ctx_t) :: ctx
-        type(fortnum_status_t) :: status
-        real(dp) :: rho0(1), rho(1), xc(3)
-
-        ctx%self => self
-        ctx%x_target = x
-        ctx%theta = u_guess(2)
-        ctx%zeta = u_guess(3)
-        if (self%has_spl_rz) ctx%zeta = atan2(x(2), x(1))
-        ctx%rho_lo = max(0.0_dp, u_guess(1) - chartmap_invert_edge_band)
-
-        rho0(1) = min(max(u_guess(1), ctx%rho_lo), 1.0_dp)
-        call multiroot_hybrid(chartmap_radial_fdf, 1, rho0, rho, status, &
-                              xtol=self%tol_newton, ftol=self%tol_newton, &
-                              max_iter=30, ctx=ctx)
-
-        u = [min(max(rho(1), 0.0_dp), 1.0_dp), ctx%theta, ctx%zeta]
-        call chartmap_eval_cart(self, u, xc)
-        res_norm = sqrt(sum((x - xc)**2))
-        ! Converged only when the residual is genuinely small along this fixed ray.
-        ! A point whose true (theta, phi) differ from the guess cannot be reached on
-        ! the held ray; its residual stays large and the caller falls to the 3-D
-        ! solve. The clamped-edge root is still returned for OUTSIDE classification.
-        converged = chartmap_root_located(self, u, res_norm)
-    end subroutine chartmap_invert_edge_1d
-
     ! Interior 3-D solve in the pseudo-Cartesian chart w = (X, Y, phi). The callback
     ! returns F = x(w) - x_target and the analytic Jacobian dF/dw built from
     ! covariant_basis; multiroot_hybrid's Newton + line search drives it to a root.
@@ -1044,14 +974,13 @@ contains
 
         type(chartmap_invert_ctx_t) :: ctx
         type(fortnum_status_t) :: status
-        real(dp) :: w0(3), w(3), phi_seed, xc(3)
+        real(dp) :: w0(3), w(3), phi_seed, xc(3), f(3), jac(3, 3)
 
         phi_seed = u_guess(3)
         if (self%has_spl_rz) phi_seed = atan2(x(2), x(1))
 
         ctx%self => self
         ctx%x_target = x
-        ctx%zeta_period = TWOPI/real(self%num_field_periods, dp)
 
         w0(1) = u_guess(1)*cos(u_guess(2))
         w0(2) = u_guess(1)*sin(u_guess(2))
@@ -1062,13 +991,14 @@ contains
                               max_iter=60, ctx=ctx)
 
         call chartmap_w_to_u(w, u)
-        call chartmap_eval_cart(self, u, xc)
-        res_norm = sqrt(sum((x - xc)**2))
+        call chartmap_invert_fdf(w, f, jac, ctx)
         ! Converged when the residual is at the chart tolerance or a small fraction of
-        ! a radial cell; a larger residual (a genuine stall or a past-edge target the
-        ! line search pinned at rho=1) falls through to the cold multi-seed, while the
-        ! best root is still returned for classification.
-        converged = chartmap_root_located(self, u, res_norm)
+        ! a radial cell. After a stall the cold multi-seed follows, and the root found
+        ! here is still returned for classification.
+        converged = chartmap_root_located(self, u, norm2(f))
+        u(1) = min(u(1), 1.0_dp)
+        call chartmap_eval_cart(self, u, xc)
+        res_norm = norm2(x - xc)
     end subroutine chartmap_invert_interior_3d
 
     ! Cold multi-seed fallback: reuse the robust zeta-swept chartmap_invert_cart so a
@@ -1108,12 +1038,9 @@ contains
     end function chartmap_root_located
 
     ! fortnum multiroot callback: F(w) = x(w) - x_target with the analytic Jacobian
-    ! dF/dw = pseudo-Cartesian Jacobian Jw built from covariant_basis. A trial with
-    ! rho = sqrt(X^2 + Y^2) > 1 is past the chart edge, where the forward map clamps
-    ! rho and would report a spuriously small residual on the flat clamped region; we
-    ! penalize it (large outward F) so the line search backtracks instead of
-    ! accepting the clamped-edge point. This replicates the over-edge rejection the
-    ! full-orbit Newton hand-rolled.
+    ! dF/dw = pseudo-Cartesian Jacobian Jw built from covariant_basis. The forward map
+    ! clamps rho to 1. Beyond it the map used here is x + (rho - 1) dx/drho at the edge.
+    ! Its Jacobian leaves out (rho - 1) times the angular derivatives of dx/drho.
     subroutine chartmap_invert_fdf(w, f, jac, ctx)
         real(dp), intent(in) :: w(:)
         real(dp), intent(out) :: f(:)
@@ -1121,7 +1048,6 @@ contains
         class(*), intent(in), optional :: ctx
 
         real(dp) :: u(3), e_cov(3, 3), jw(3, 3), xc(3), cth, sth, rho
-        real(dp), parameter :: edge_penalty = 1.0e6_dp
         integer :: i
 
         f = 0.0_dp
@@ -1135,62 +1061,15 @@ contains
         type is (chartmap_invert_ctx_t)
             call chartmap_w_to_u(w, u)
             rho = u(1)
-            if (rho > 1.0_dp) then
-                ! Penalize past-edge trials along the outward radial direction so the
-                ! Armijo step shrinks; keep the identity Jacobian as a safe descent.
-                f = 0.0_dp
-                f(1) = edge_penalty*(rho - 1.0_dp)
-                return
-            end if
+            u(1) = min(rho, 1.0_dp)
             call chartmap_eval_cart_der(ctx%self, u, xc, e_cov)
             f = xc - ctx%x_target
+            if (rho > 1.0_dp) f = f + (rho - 1.0_dp)*e_cov(:, 1)
+            u(1) = rho
             call chartmap_pseudocart_basis(u, e_cov, jw, cth, sth)
             jac = jw
         end select
     end subroutine chartmap_invert_fdf
-
-    ! fortnum n=1 multiroot callback for the bracketed edge solve: the residual
-    ! projected on the outward radial direction along the fixed (theta, phi) ray and
-    ! its 1x1 Jacobian. f = (x(rho) - x_target) . rhat, rhat = e_rho/|e_rho|, with
-    ! e_rho = dx/drho the covariant radial column (analytic); jac(1,1) = e_rho . rhat
-    ! is the dominant radial sensitivity, the off-ray curvature being second order.
-    ! The bracket [rho_lo, 1] is enforced here: rho > 1 is penalized (large outward
-    ! residual) so the line search backtracks, replicating the upper bracket bound.
-    subroutine chartmap_radial_fdf(w, f, jac, ctx)
-        real(dp), intent(in) :: w(:)
-        real(dp), intent(out) :: f(:)
-        real(dp), intent(out) :: jac(:, :)
-        class(*), intent(in), optional :: ctx
-
-        real(dp) :: u(3), xc(3), e_cov(3, 3), e_rho(3), rhat(3), e_norm, rho
-        real(dp), parameter :: edge_penalty = 1.0e6_dp
-
-        f = 0.0_dp
-        jac(1, 1) = 1.0_dp
-        if (.not. present(ctx)) return
-
-        select type (ctx)
-        type is (chartmap_invert_ctx_t)
-            rho = w(1)
-            if (rho > 1.0_dp) then
-                f(1) = edge_penalty*(rho - 1.0_dp)
-                return
-            end if
-            rho = max(rho, ctx%rho_lo)
-            u = [rho, ctx%theta, ctx%zeta]
-            call chartmap_eval_cart(ctx%self, u, xc)
-            call chartmap_covariant_basis(ctx%self, u, e_cov)
-            e_rho = e_cov(:, 1)
-            e_norm = sqrt(sum(e_rho**2))
-            if (e_norm < 1.0e-30_dp) then
-                rhat = 0.0_dp
-            else
-                rhat = e_rho/e_norm
-            end if
-            f(1) = dot_product(xc - ctx%x_target, rhat)
-            jac(1, 1) = dot_product(e_rho, rhat)
-        end select
-    end subroutine chartmap_radial_fdf
 
     ! Pseudo-Cartesian near-axis chart basis. w = (X, Y, phi) = (rho cos theta,
     ! rho sin theta, phi). The polar covariant column e_cov(:,2) = dx/dtheta ~ rho

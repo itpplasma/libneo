@@ -80,6 +80,7 @@ contains
             call check_edge(ccs, zeta_period, nerrors)
             call check_near_edge_angles(ccs, zeta_period, nerrors)
             call check_outside(ccs, zeta_period, nerrors)
+            call check_outside_is_pinned(ccs, zeta_period, nerrors)
         class default
             print *, "  FAIL: chartmap file did not load as chartmap type"
             nerrors = nerrors + 1
@@ -362,6 +363,40 @@ contains
             print *, "  PASS: past-edge target reports OUTSIDE, rho clamped to 1"
         end if
     end subroutine check_outside
+
+    ! Every solver must return rho = 1 itself for a target past the edge. A caller that
+    ! asks for rho >= 1 would take a value below by rounding for a point inside.
+    subroutine check_outside_is_pinned(ccs, zeta_period, nerrors)
+        type(chartmap_coordinate_system_t), intent(in), target :: ccs
+        real(dp), intent(in) :: zeta_period
+        integer, intent(inout) :: nerrors
+        integer, parameter :: ANGLES = 40, GUESSES = 5, DISTANCES = 4
+        real(dp), parameter :: GUESS(GUESSES) = [0.9_dp, 0.95_dp, 0.98_dp, 0.995_dp, 1.0_dp]
+        real(dp), parameter :: DISTANCE(DISTANCES) = [1.0e-4_dp, 1.0e-3_dp, 1.0e-2_dp, 0.1_dp]
+        real(dp) :: u0(3), x(3), u(3), e_cov(3, 3)
+        integer :: status, i, j, k, inside
+
+        inside = 0
+        do i = 1, ANGLES
+            u0 = [1.0_dp, TWOPI*i/ANGLES, zeta_period*modulo(0.37_dp*i, 1.0_dp)]
+            call ccs%covariant_basis(u0, e_cov)
+            do j = 1, DISTANCES
+                call ccs%evaluate_cart(u0, x)
+                x = x + DISTANCE(j)*e_cov(:, 1)
+                do k = 1, GUESSES
+                    call ccs%invert_cart(x, [GUESS(k), u0(2) - 0.02_dp, u0(3) - 0.01_dp], &
+                                         u, status)
+                    if (u(1) /= 1.0_dp) inside = inside + 1
+                end do
+            end do
+        end do
+        if (inside > 0) then
+            print *, "  FAIL: targets past the edge with rho below 1:", inside
+            nerrors = nerrors + 1
+        else
+            print *, "  PASS: targets past the edge have rho = 1"
+        end if
+    end subroutine check_outside_is_pinned
 
     ! A dimensionless Newton correction below 1e-10 can still remove a physical
     ! error above 1e-10 cm. Use an analytic circular CYL chart with a weakly
