@@ -41,9 +41,6 @@ module boozer_sub
     public :: get_boozer_coordinates
     public :: splint_boozer_coord
     public :: splint_boozer_coord_device
-    public :: splint_boozer_rk_device, boozer_rk_device_supported
-    public :: build_rk_tables_from_boozer
-    public :: splint_boozer_rmix_device, boozer_rmix_field_t
     public :: get_boozer_batch_splines
     public :: reset_boozer_batch_splines
     public :: vmec_to_boozer, boozer_to_vmec
@@ -71,20 +68,7 @@ module boozer_sub
     !> The row of the grids on the axis is the limit rho -> 0. Taken here, its terms of
     !> order rho**2 are below the rounding error.
     real(dp), parameter :: AXIS_RHO = 1.0e-6_dp
-    !> First s of the RK tables.
-    real(dp), parameter :: RK_S_MIN = 1.0e-6_dp
 
-
-    !> Field of splint_boozer_rmix_device: A_phi with its first two radial
-    !> derivatives, the covariant components B_vartheta and B_varphi with
-    !> theirs, |B| with its gradient and its second derivatives along s,
-    !> s-vartheta and s-varphi.
-    type :: boozer_rmix_field_t
-        real(dp) :: A_phi, dA_phi_dr, d2A_phi_dr2
-        real(dp) :: B_vartheta, dB_vartheta, d2B_vartheta
-        real(dp) :: B_varphi, dB_varphi, d2B_varphi
-        real(dp) :: Bmod, dBmod(3), d2Bmod(3)
-    end type boozer_rmix_field_t
 
     ! Device-accessible Boozer runtime state shared by host and OpenACC code.
     ! sync_boozer_state copies the libneo globals into this object so that
@@ -109,10 +93,6 @@ module boozer_sub
     real(dp), allocatable, save :: bmod_grid(:, :, :)
     real(dp), allocatable, save :: br_grid(:, :, :)
     real(dp), allocatable, save :: sqrt_g_ss_grid(:, :, :)
-
-    ! Compact value tables for the native canonical RK path. The four field
-    ! quantities are B, dB/ds, dB/dtheta, dB/dzeta; the six profiles are
-    ! A_phi, dA_phi/ds, B_theta, dB_theta/ds, B_phi, dB_phi/ds.
 
     ! Batch spline for A_phi (vector potential)
     type(BatchSplineData1D), save, target :: aphi_batch_spline = BatchSplineData1D( &
@@ -666,80 +646,7 @@ contains
 
     end subroutine splint_boozer_coord_device
 
-    !> Radial-mixed field of splint_boozer_coord_device, without A_theta and
-    !> B_r, for device Newton steps. The arguments are values and one output
-    !> record, so the call saves and restores far fewer registers than one
-    !> with twenty-odd output addresses.
-    subroutine splint_boozer_rmix_device(r, vartheta_B, varphi_B, fld)
-        !$acc routine seq
-        real(dp), value :: r, vartheta_B, varphi_B
-        type(boozer_rmix_field_t), intent(out) :: fld
-
-        integer :: nq
-        real(dp) :: r_eval, rho_tor, drhods, drhods2, d2rhods2m
-        real(dp) :: x_eval(3), y1d(2), dy1d(2), d2y1d(2)
-        real(dp) :: y_eval(MAX_FIELD3D_QUANTITIES)
-        real(dp) :: dy_eval(3, MAX_FIELD3D_QUANTITIES)
-        real(dp) :: d2y_eval(3, MAX_FIELD3D_QUANTITIES)
-
-        r_eval = abs(r)
-        if (aphi_batch_spline%order == 5) then
-            call evaluate_batch_spline_1d_scalar_quintic_der2( &
-                aphi_batch_spline, r_eval, fld%A_phi, fld%dA_phi_dr, fld%d2A_phi_dr2)
-        else
-            call evaluate_batch_splines_1d_der2(aphi_batch_spline, r_eval, &
-                                                y1d(1:1), dy1d(1:1), d2y1d(1:1))
-            fld%A_phi = y1d(1)
-            fld%dA_phi_dr = dy1d(1)
-            fld%d2A_phi_dr2 = d2y1d(1)
-        end if
-
-        rho_tor = sqrt(r_eval)
-        x_eval(1) = rho_tor
-        x_eval(2) = modulo(vartheta_B, TWOPI)
-        x_eval(3) = modulo(varphi_B, TWOPI/real(boozer_state%nper, dp))
-        drhods = 0.5_dp/rho_tor
-        drhods2 = drhods**2
-        d2rhods2m = drhods2/rho_tor
-
-        nq = boozer_state%num_quantities
-        if (nq == 1 .and. all(field3d_batch_spline%order == [5, 5, 5])) then
-            call evaluate_batch_spline_3d_scalar_quintic_der2_rmix( &
-                field3d_batch_spline, x_eval, y_eval(1), dy_eval(:, 1), &
-                d2y_eval(:, 1))
-        else if (nq == 1 .and. all(field3d_batch_spline%order == [3, 3, 3])) then
-            call evaluate_batch_spline_3d_scalar_cubic_der2_rmix( &
-                field3d_batch_spline, x_eval, y_eval(1), dy_eval(:, 1), &
-                d2y_eval(:, 1))
-        else
-            call evaluate_batch_splines_3d_der2_rmix(field3d_batch_spline, x_eval, &
-                                                     y_eval(1:nq), dy_eval(:, 1:nq), &
-                                                     d2y_eval(:, 1:nq))
-        end if
-        fld%Bmod = y_eval(1)
-        fld%dBmod(1) = dy_eval(1, 1)*drhods
-        fld%dBmod(2) = dy_eval(2, 1)
-        fld%dBmod(3) = dy_eval(3, 1)
-        fld%d2Bmod(1) = d2y_eval(1, 1)*drhods2 - dy_eval(1, 1)*d2rhods2m
-        fld%d2Bmod(2) = d2y_eval(2, 1)*drhods
-        fld%d2Bmod(3) = d2y_eval(3, 1)*drhods
-
-        if (bcovar_tp_batch_spline%order == 5) then
-            call evaluate_batch_spline_1d_pair_quintic_der2( &
-                bcovar_tp_batch_spline, rho_tor, y1d, dy1d, d2y1d)
-        else
-            call evaluate_batch_splines_1d_der2(bcovar_tp_batch_spline, rho_tor, &
-                                                y1d, dy1d, d2y1d)
-        end if
-        fld%B_vartheta = y1d(1)
-        fld%B_varphi = y1d(2)
-        fld%dB_vartheta = dy1d(1)*drhods
-        fld%dB_varphi = dy1d(2)*drhods
-        fld%d2B_vartheta = d2y1d(1)*drhods2 - dy1d(1)*d2rhods2m
-        fld%d2B_varphi = d2y1d(2)*drhods2 - dy1d(2)*d2rhods2m
-    end subroutine splint_boozer_rmix_device
-
-    !> Read-only views of the batch splines behind splint_boozer_rmix_device,
+    !> Read-only views of the batch splines behind splint_boozer_coord,
     !> for back ends that keep their own device copy. `ready` is false, and
     !> the pointers are null, before the Boozer field has been built.
     subroutine get_boozer_batch_splines(aphi, bcov, field3d, ready)
@@ -757,45 +664,6 @@ contains
         bcov => bcovar_tp_batch_spline
         field3d => field3d_batch_spline
     end subroutine get_boozer_batch_splines
-
-    logical function boozer_rk_device_supported()
-        use boozer_rk_tables, only: rk_tables_ready
-
-        if (rk_tables_ready) then
-            boozer_rk_device_supported = .true.
-            return
-        end if
-        boozer_rk_device_supported = aphi_batch_spline_ready .and. &
-            bcovar_tp_batch_spline_ready .and. field3d_batch_spline_ready
-        if (.not. boozer_rk_device_supported) return
-        boozer_rk_device_supported = field3d_num_quantities == 1 .and. &
-            (all(field3d_batch_spline%order == [3, 3, 3]) .or. &
-             all(field3d_batch_spline%order == [5, 5, 5])) .and. &
-            (aphi_batch_spline%order == 3 .or. aphi_batch_spline%order == 5) .and. &
-            (bcovar_tp_batch_spline%order == 3 .or. &
-             bcovar_tp_batch_spline%order == 5)
-    end function boozer_rk_device_supported
-
-    !> Minimal Boozer data needed by the canonical RK right-hand side.
-    !> Production chartmaps use splint_boozer_rk_table_device; this fallback
-    !> preserves the generic VMEC path and its independently tested evaluator.
-    subroutine splint_boozer_rk_device(r, vartheta_B, varphi_B, aphi, daphi, &
-            btheta, dbtheta, bphi, dbphi, bmod, dbmod)
-        !$acc routine seq
-        real(dp), intent(in) :: r, vartheta_B, varphi_B
-        real(dp), intent(out) :: aphi, daphi
-        real(dp), intent(out) :: btheta, dbtheta, bphi, dbphi
-        real(dp), intent(out) :: bmod, dbmod(3)
-
-        real(dp) :: atheta, datheta, d2aphi, d3aphi
-        real(dp) :: d2btheta, d2bphi, br
-        real(dp) :: d2bmod(6), dbr(3), d2br(6)
-
-        call splint_boozer_coord_device(abs(r), vartheta_B, varphi_B, 0, &
-            atheta, aphi, datheta, daphi, d2aphi, d3aphi, &
-            btheta, dbtheta, d2btheta, bphi, dbphi, d2bphi, &
-            bmod, dbmod, d2bmod, br, dbr, d2br)
-    end subroutine splint_boozer_rk_device
 
     !> Computes deltheta_BV = vartheta_B - theta_V and delphi_BV = varphi_B - varphi_V
     !> together with their first derivatives over the angles.
@@ -1471,103 +1339,10 @@ contains
         end if
     end subroutine ensure_grid_4d
 
-    !> Fill the compact single-precision RK tables of boozer_rk_tables from
-    !> the Boozer splines of get_boozer_coordinates, so that a VMEC field can
-    !> run the native CUDA RK path, which a chartmap otherwise supplies through
-    !> its rk_* variables. The grid spans s in [RK_S_MIN, 1], theta in
-    !> [0, 2 pi] and one field period in phi, endpoints included; the
-    !> block-cubic tables need n - 1 divisible by 3 in every direction.
-    subroutine build_rk_tables_from_boozer(n_s, n_theta, n_phi)
-        use, intrinsic :: iso_fortran_env, only: sp => real32
-        use boozer_rk_tables, only: rk_field_table, rk_profile_table, &
-                           rk_num_points, rk_x_min, rk_h_step, rk_inv_h_step, rk_period, &
-                                    rk_inv_period, rk_tables_ready
-        integer, intent(in) :: n_s, n_theta, n_phi
-
-        real(dp), parameter :: twopi = 2.0_dp*acos(-1.0_dp)
-        real(dp) :: h(3), s, theta, phi
-        real(dp) :: A_theta, A_phi, dA_theta_dr, dA_phi_dr, d2A_phi_dr2, d3A_phi_dr3
-        real(dp) :: B_th, dB_th, d2B_th, B_ph, dB_ph, d2B_ph, Bmod, B_r
-        real(dp) :: dBmod(3), d2Bmod(6), dB_r(3), d2B_r(6)
-        integer :: i_s, i_theta, i_phi, base
-
-        if (any(mod([n_s, n_theta, n_phi] - 1, 3) /= 0) .or. &
-            any([n_s, n_theta, n_phi] < 4)) &
-          error stop "build_rk_tables_from_boozer: n - 1 must be a positive multiple of 3"
-        if (.not. (aphi_batch_spline_ready .and. field3d_batch_spline_ready)) &
-            error stop "build_rk_tables_from_boozer: Boozer splines not initialized"
-
-        h = [(1.0_dp - RK_S_MIN)/real(n_s - 1, dp), &
-             twopi/real(n_theta - 1, dp), &
-             twopi/real(boozer_state%nper, dp)/real(n_phi - 1, dp)]
-        if (allocated(rk_field_table)) then
-            !$acc exit data delete(rk_field_table)
-            deallocate (rk_field_table)
-        end if
-        if (allocated(rk_profile_table)) then
-            !$acc exit data delete(rk_profile_table)
-            deallocate (rk_profile_table)
-        end if
-        allocate (rk_field_table(2*n_s*n_theta*n_phi), rk_profile_table(6*n_s))
-
-        do i_phi = 1, n_phi
-            phi = h(3)*real(i_phi - 1, dp)
-            do i_theta = 1, n_theta
-                theta = h(2)*real(i_theta - 1, dp)
-                do i_s = 1, n_s
-                    s = RK_S_MIN + h(1)*real(i_s - 1, dp)
-                    call splint_boozer_coord(s, theta, phi, 0, A_theta, A_phi, &
-                                       dA_theta_dr, dA_phi_dr, d2A_phi_dr2, d3A_phi_dr3, &
-                                             B_th, dB_th, d2B_th, B_ph, dB_ph, d2B_ph, &
-                                             Bmod, dBmod, d2Bmod, B_r, dB_r, d2B_r)
-                    base = 2*((i_s - 1) + n_s*((i_theta - 1) + n_theta*(i_phi - 1)))
-                    rk_field_table(base + 1) = real(Bmod, sp)
-                    rk_field_table(base + 2) = real(dBmod(1), sp)
-                    if (i_theta == 1 .and. i_phi == 1) then
-                        rk_profile_table(6*(i_s - 1) + 1:6*i_s) = real( &
-                                         [A_phi, dA_phi_dr, B_th, dB_th, B_ph, dB_ph], sp)
-                    end if
-                end do
-            end do
-        end do
-
-        rk_num_points = [n_s, n_theta, n_phi]
-        rk_x_min = [RK_S_MIN, 0.0_dp, 0.0_dp]
-        rk_h_step = h
-        rk_inv_h_step = 1.0_dp/h
-        rk_period = h*real(rk_num_points - 1, dp)
-        rk_inv_period = 1.0_dp/rk_period
-        !$acc update device(rk_num_points, rk_x_min, rk_h_step, &
-        !$acc& rk_inv_h_step, rk_period, rk_inv_period)
-        !$acc enter data copyin(rk_field_table, rk_profile_table)
-        rk_tables_ready = .true.
-        !$acc update device(rk_tables_ready)
-    end subroutine build_rk_tables_from_boozer
-
     subroutine reset_boozer_batch_splines
-        use boozer_rk_tables, only: rk_field_table, rk_profile_table, &
-            rk_num_points, rk_x_min, rk_h_step, rk_inv_h_step, rk_period, &
-            rk_inv_period, rk_tables_ready
 
         boozer_quality = sfl_quality_t()
         boozer_construction = 'unset'
-        if (allocated(rk_field_table)) then
-            !$acc exit data delete(rk_field_table)
-            deallocate (rk_field_table)
-        end if
-        if (allocated(rk_profile_table)) then
-            !$acc exit data delete(rk_profile_table)
-            deallocate (rk_profile_table)
-        end if
-        rk_tables_ready = .false.
-        rk_num_points = 0
-        rk_x_min = 0.0_dp
-        rk_h_step = 0.0_dp
-        rk_inv_h_step = 0.0_dp
-        rk_period = 0.0_dp
-        rk_inv_period = 0.0_dp
-        !$acc update device(rk_num_points, rk_x_min, rk_h_step, &
-        !$acc& rk_inv_h_step, rk_period, rk_inv_period, rk_tables_ready)
         if (aphi_batch_spline_ready) then
             call destroy_batch_splines_1d(aphi_batch_spline)
             aphi_batch_spline_ready = .false.
@@ -1785,7 +1560,7 @@ contains
     end subroutine build_boozer_delt_delp_batch_splines
 
     subroutine build_boozer_from_chartmap(d, radial_spline_order, &
-            angular_spline_order, rk_only)
+            angular_spline_order)
         !> Populate the module-level Boozer batch splines from an already-parsed
         !> chartmap record, bypassing the VMEC-based compute_boozer_data path.
         use vector_potentail_mod, only: torflux, ns, hs
@@ -1794,28 +1569,19 @@ contains
                                           n_phi_B, hs_B, h_theta_B, h_phi_B, &
                                           use_B_r, use_del_tp_B
         use boozer_chartmap_types, only: boozer_chartmap_data_t
-        use boozer_rk_tables, only: rk_field_table, rk_profile_table, &
-            rk_num_points, rk_x_min, rk_h_step, rk_inv_h_step, rk_period, &
-            rk_inv_period, rk_tables_ready
 
         type(boozer_chartmap_data_t), intent(inout) :: d
         integer, intent(in), optional :: radial_spline_order, angular_spline_order
-        logical, intent(in), optional :: rk_only
         real(dp), allocatable :: y_aphi(:, :), y_bcovar(:, :), y_bmod(:, :, :, :)
         real(dp) :: s_min, s_max
         real(dp) :: b_scale, rz_scale, covar_scale, flux_scale
         integer :: spline_order, field_radial_order, field_angular_order
         integer :: i_s, i_theta, i_phi, iq, table_index
         integer :: order_3d(3)
-        logical :: periodic_3d(3), compact_only
+        logical :: periodic_3d(3)
         real(dp) :: x_min_3d(3), x_max_3d(3)
 
         call reset_boozer_batch_splines
-
-        compact_only = .false.
-        if (present(rk_only)) compact_only = rk_only
-        if (compact_only .and. .not. d%has_rk_tables) &
-            error stop 'RK-only chartmap loading requires compact RK tables'
 
         field_radial_order = 5
         field_angular_order = 5
@@ -1843,11 +1609,6 @@ contains
         d%B_theta = covar_scale*d%B_theta
         d%B_phi = covar_scale*d%B_phi
         d%Bmod = b_scale*d%Bmod
-        if (d%has_rk_tables) then
-            d%rk_field = b_scale*d%rk_field
-            d%rk_profiles(:, 1:2) = flux_scale*d%rk_profiles(:, 1:2)
-            d%rk_profiles(:, 3:6) = covar_scale*d%rk_profiles(:, 3:6)
-        end if
 
         ! Set global parameters used by splint_boozer_coord.
         torflux = flux_scale*d%torflux
@@ -1873,12 +1634,11 @@ contains
         hs = (s_max - s_min)/real(ns - 1, dp)
         ns_A = field_radial_order
 
-        if (.not. compact_only) then
         spline_order = ns_A
         allocate (y_aphi(ns, 1))
         y_aphi(:, 1) = d%A_phi
-            call construct_batch_splines_1d(s_min, s_max, y_aphi, spline_order, &
-                .false., aphi_batch_spline)
+        call construct_batch_splines_1d(s_min, s_max, y_aphi, spline_order, &
+            .false., aphi_batch_spline)
         aphi_batch_spline_ready = .true.
         deallocate (y_aphi)
 
@@ -1912,49 +1672,12 @@ contains
         deallocate (y_bmod)
         if (boozer_regular_enabled) &
             call build_boozer_regular_from_polar(d%rho, d%Bmod, d%B_theta, d%B_phi)
-        end if
-
-        if (d%has_rk_tables) then
-            allocate (rk_field_table(2*d%n_s*d%n_theta*d%n_phi))
-            allocate (rk_profile_table(6*d%n_s))
-            do i_phi = 1, d%n_phi
-                do i_theta = 1, d%n_theta
-                    do i_s = 1, d%n_s
-                        do iq = 1, 2
-                            table_index = iq + 2*((i_s - 1) + d%n_s* &
-                                ((i_theta - 1) + d%n_theta*(i_phi - 1)))
-                            rk_field_table(table_index) = &
-                                d%rk_field(i_s, i_theta, i_phi, iq)
-                        end do
-                    end do
-                end do
-            end do
-            do i_s = 1, d%n_s
-                do iq = 1, 6
-                    table_index = iq + 6*(i_s - 1)
-                    rk_profile_table(table_index) = d%rk_profiles(i_s, iq)
-                end do
-            end do
-            rk_num_points = [d%n_s, d%n_theta, d%n_phi]
-            rk_x_min = [d%s(1), 0.0_dp, 0.0_dp]
-            rk_h_step = [hs, h_theta_B, h_phi_B]
-            rk_inv_h_step = 1.0_dp/rk_h_step
-            rk_period = rk_h_step*real(rk_num_points - 1, dp)
-            rk_inv_period = 1.0_dp/rk_period
-            !$acc update device(rk_num_points, rk_x_min, rk_h_step, &
-            !$acc& rk_inv_h_step, rk_period, rk_inv_period)
-            !$acc enter data copyin(rk_field_table, rk_profile_table)
-            rk_tables_ready = .true.
-            !$acc update device(rk_tables_ready)
-        end if
 
         call sync_boozer_state
 
         print *, '  nfp=', d%nfp, ' ns=', d%n_rho, ' ntheta_spline=', &
             d%n_theta, ' nphi_spline=', d%n_phi
         print *, '  torflux=', torflux
-        print *, '  native canonical RK tables=', rk_tables_ready
-        print *, '  compact RK-only load=', compact_only
         print *, '  Boozer spline orders=', ns_s_B, ns_tp_B
     end subroutine build_boozer_from_chartmap
 

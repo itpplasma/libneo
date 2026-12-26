@@ -179,7 +179,6 @@ def test_converter_writes_units_sign_and_hash_provenance(
         assert int(dataset.variables["num_field_periods"][:]) == 2
         # G = mu0 J_pol / (2 pi) must be independent of the output field period.
         np.testing.assert_allclose(dataset["B_phi"][:], 2e-7 * 5e5 * 1e6)
-        np.testing.assert_allclose(dataset["rk_B_phi"][:], 2e-7 * 5e5 * 1e6)
 
         theta = np.asarray(dataset.variables["theta"][:])
         zeta = np.asarray(dataset.variables["zeta"][:])

@@ -410,7 +410,6 @@ def test_axis_inclusive_chartmap_is_single_valued(boozmn_path, tmp_path):
         assert dataset["rho"][0] == 0.0
         assert dataset["s"][0] == 0.0
         assert dataset["B_theta"][0] == 0.0
-        assert dataset["rk_B_theta"][0] == 0.0
         for name in dataset.variables:
             values = np.asarray(dataset[name][:])
             if np.issubdtype(values.dtype, np.number):

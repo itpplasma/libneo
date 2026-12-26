@@ -78,6 +78,13 @@ program test_boozer_chartmap_roundtrip
     end do
 
     call export_boozer_chartmap(chartmap_file)
+    ! A_phi and B_theta vanish on the axis
+    call read_boozer_chartmap(chartmap_file, imported)
+    if (abs(imported%A_phi(1)) > 1.0e-10_dp*maxval(abs(imported%A_phi)) .or. &
+        abs(imported%B_theta(1)) > 1.0e-10_dp*maxval(abs(imported%B_phi))) then
+        print *, 'axis values: ', imported%A_phi(1), imported%B_theta(1)
+        error stop 'chartmap profiles do not vanish on the axis'
+    end if
     nc_status = nf90_open(chartmap_file, nf90_nowrite, ncid)
     if (nc_status /= nf90_noerr) error stop 'cannot reopen chartmap'
     nc_status = nf90_get_att(ncid, nf90_global, &
