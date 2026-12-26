@@ -6,7 +6,7 @@ maintainer = "albert@tugraz.at"
 copyright = "Copyright 2025, Plasma Physics at TU Graz"
 
 [dependencies]
-fortio = { git = "https://github.com/lazy-fortran/fortio.git", rev = "724af6eefcbb590e057212edba73686b13f10061" }
+fortio = { git = "https://github.com/lazy-fortran/fortio.git", rev = "2013bba9f0d811737c1590d6b71b42f42ff442dc" }
 fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "3976edc68dadd33e9f91423abbd62d7ad615d487" }
 fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "29ffb6df7b736895a3e73eb8a3fe8c7d8098e72d" }
 fortfem = { git = "https://github.com/lazy-fortran/fortfem.git", rev = "8bde5bb86f9df6e37528b8a2f49178a77d8418d7" }
