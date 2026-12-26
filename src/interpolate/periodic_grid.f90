@@ -10,9 +10,10 @@ module periodic_grid
     private
     public :: periodic_lines_t, resolve_angles, derivative_error
 
-    !> Limit of the relative error of the derivative. Losses of alpha particles change by
-    !> about the same fraction: 18 percent for an error of 20 percent and 6 for 6.
-    real(dp), parameter, public :: DERIVATIVE_LIMIT = 1.0e-2_dp
+    !> Limit of the relative error of the derivative. The losses of 16384 alphas in 100 ms
+    !> changed by 5 percent at 1e-2 in two of six stellarators, by less than 1 at 3e-3 and
+    !> not significantly at 1e-3.
+    real(dp), parameter, public :: DERIVATIVE_LIMIT = 2.0e-3_dp
 
     !> The finer grid has at most this many times the points of the first one.
     integer, parameter :: MOST_REFINEMENT = 8
@@ -35,7 +36,7 @@ module periodic_grid
 
 contains
 
-    !> Raises the numbers of intervals of both angles in steps of a quarter until splines
+    !> Raises the numbers of intervals of both angles in steps of an eighth until splines
     !> of the lines keep DERIVATIVE_LIMIT. The poloidal angle comes first, since it is the
     !> one that is compressed. Warns if the largest grid does not suffice.
     subroutine resolve_angles(lines, lines_count, order, n_theta, n_phi)
@@ -70,7 +71,7 @@ contains
                 call lines%sample(values)
                 error = derivative_error(values, order)
                 if (error <= DERIVATIVE_LIMIT .or. n >= most) exit
-                n = min(most, n + max(1, n/4))
+                n = min(most, n + max(1, n/8))
             end do
         end subroutine refine
     end subroutine resolve_angles
