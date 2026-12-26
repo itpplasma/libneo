@@ -51,7 +51,7 @@ module boozer_hybrid
     public :: boozer_hybrid_t, hybrid_surface_t, boozer_hybrid_init
     public :: boozer_hybrid_init_state
     public :: hybrid_surface, hybrid_surface_jvp, hybrid_surface_vjp
-    public :: hybrid_grid, hybrid_covariant_radial
+    public :: hybrid_grid, hybrid_shifts, hybrid_covariant_radial
     public :: hybrid_field_kernel, hybrid_radial_row
     public :: hybrid_axis_row, boozer_axis_continuation_weights
     public :: hybrid_smooth_axis, invert_angle_map, angle_shift_t
@@ -860,13 +860,12 @@ contains
     !> |B|, |grad s|, B_s, theta_B-theta and phi_B-phi, in SI. The angle map is inverted
     !> at every point and the source series is summed there. A spectrum in Boozer angles
     !> would need of the order of max(1/D) times more modes, and a quadrature grid finer
-    !> by the largest slope of the map, both unknown in advance. The source shifts are
-    !> separately synthesized in VMEC angles, for the forward map.
-    subroutine hybrid_grid(h, sv, theta, phi, values, shifts_v, with_radial)
+    !> by the largest slope of the map, both unknown in advance.
+    subroutine hybrid_grid(h, sv, theta, phi, values, with_radial)
         type(boozer_hybrid_t), intent(in) :: h
         type(hybrid_surface_t), intent(inout) :: sv
         real(dp), intent(in) :: theta(:), phi(:)
-        real(dp), intent(out) :: values(:, :, :), shifts_v(:, :, :)
+        real(dp), intent(out) :: values(:, :, :)
         logical, intent(in) :: with_radial
         real(dp), allocatable :: u(:, :), x(:, :), v(:, :)
         integer :: j
@@ -892,9 +891,18 @@ contains
                           - reshape(x(1, :), [size(theta), size(phi)])
         values(5, :, :) = spread(phi, 1, size(theta)) &
                           - reshape(x(2, :), [size(theta), size(phi)])
-        call resample_vmec(h, sv%lam + sv%iota*sv%nu, theta, phi, shifts_v(1, :, :))
-        call resample_vmec(h, sv%nu, theta, phi, shifts_v(2, :, :))
     end subroutine hybrid_grid
+
+    !> Boozer minus VMEC angles on the grid theta x phi of VMEC angles.
+    subroutine hybrid_shifts(h, sv, theta, phi, shifts)
+        type(boozer_hybrid_t), intent(in) :: h
+        type(hybrid_surface_t), intent(in) :: sv
+        real(dp), intent(in) :: theta(:), phi(:)
+        real(dp), intent(out) :: shifts(:, :, :)
+
+        call resample_vmec(h, sv%lam + sv%iota*sv%nu, theta, phi, shifts(1, :, :))
+        call resample_vmec(h, sv%nu, theta, phi, shifts(2, :, :))
+    end subroutine hybrid_shifts
 
     !> VMEC angles x(:, p) of the points of the grid theta x phi of Boozer angles.
     !> Splines give x, a Newton step on the exact series removes their error.

@@ -28,7 +28,7 @@ module boozer_sub
     use boozer_surface, only: boozer_angle_grid_t, boozer_surface_transform
     use boozer_hybrid, only: boozer_hybrid_t, hybrid_surface_t, &
                              boozer_hybrid_init, hybrid_surface, hybrid_grid, &
-                             hybrid_smooth_axis, invert_angle_map, angle_shift_t
+                             hybrid_shifts, hybrid_smooth_axis, invert_angle_map, angle_shift_t
     use boozer_vmec_ad, only: BOOZER_HYBRID, BOOZER_LEGACY
     use boozer_hybrid_quality, only: sfl_quality_config_t, sfl_quality_t, &
                                      sfl_status_t, sfl_quality_check, sfl_raise, &
@@ -271,10 +271,10 @@ contains
         ns_tp_B = ns_tp
         ns_B = ns
         n_theta_B = n_theta
-        ! The Boozer spectrum is broader than the VMEC one. refine_angles measures what it
-        ! needs, the legacy construction takes nper times the nodes.
-        n_phi_B = n_phi
-        if (construction /= BOOZER_HYBRID) n_phi_B = (n_phi - 1)*nper + 1
+        ! The Boozer spectrum is broader than the VMEC one. refine_angles adds what twice
+        ! the nodes leave out, the legacy construction takes nper times the nodes.
+        n_phi_B = (n_phi - 1)*nper + 1
+        if (construction == BOOZER_HYBRID) n_phi_B = (n_phi - 1)*min(nper, 2) + 1
         boozer_regular_radial_factor = merge(2, 1, construction == BOOZER_HYBRID)
 
         hs_B = hs*real(ns - 1, dp)/real(ns_B - 1, dp)
@@ -924,8 +924,6 @@ contains
                               gradient(:, 1), gradient(:, 2))
     end subroutine table_shift
 
-    !> Populate the existing rho-grid/spline contract from the shared R1
-    !> transform. No legacy angular or radial differentiation enters B_rho.
     !> Refines the angular grid where Boozer angles compress the field.
     subroutine refine_angles(h)
         use boozer_coordinates_mod, only: ns_tp_B, n_theta_B, n_phi_B, h_theta_B, h_phi_B
@@ -970,13 +968,13 @@ contains
         subroutine sample_surface(i)
             integer, intent(in) :: i
             type(hybrid_surface_t) :: sv
-            real(dp), allocatable :: grid(:, :, :), shifts(:, :, :)
+            real(dp), allocatable :: grid(:, :, :)
             integer :: j, k
 
-            allocate (grid(5, size(theta), size(phi)), shifts(2, size(theta), size(phi)))
+            allocate (grid(5, size(theta), size(phi)))
             call hybrid_surface(self%h, (i - 0.5_dp)/LINE_SURFACES, sv, &
                                 with_spectrum=.false.)
-            call hybrid_grid(self%h, sv, theta, phi, grid, shifts, .false.)
+            call hybrid_grid(self%h, sv, theta, phi, grid, .false.)
             do j = 1, LINE_ANGLES
                 k = j + (i - 1)*LINE_ANGLES
                 if (self%poloidal) then
@@ -988,6 +986,8 @@ contains
         end subroutine sample_surface
     end subroutine sample_boozer_lines
 
+    !> Populate the existing rho-grid/spline contract from the shared R1
+    !> transform. No legacy angular or radial differentiation enters B_rho.
     subroutine compute_boozer_data_hybrid(filename)
         use boozer_coordinates_mod, only: ns_s_B, ns_B, n_theta_B, n_phi_B, &
                                           hs_B, h_theta_B, h_phi_B, &
@@ -998,6 +998,8 @@ contains
         type(boozer_hybrid_t), target :: h
         character(len=16) :: healing, boundary
         real(dp), allocatable :: theta(:), phi(:)
+        !> Grid of the VMEC angles, which are not compressed.
+        real(dp), allocatable :: theta_v(:), phi_v(:)
         real(dp) :: covar_scale
         !> Nodes of the source grid per period of the shortest VMEC mode. The error of |B|
         !> is below 2e-5 where the angle map is 16 times compressed, and 1e-14 in a
@@ -1012,21 +1014,18 @@ contains
         call resolve_axis_healing_mode(healing, boundary)
         if (healing == 'smooth') call hybrid_smooth_axis(h, filename)
         call setup_hybrid_aphi(h)
+        theta_v = nodes_of(n_theta_B - 1, h_theta_B)
+        phi_v = nodes_of(n_phi_B - 1, h_phi_B)
         call refine_angles(h)
         nt = n_theta_B - 1
         np = n_phi_B - 1
-        allocate (theta(nt), phi(np))
-        do i = 1, nt
-            theta(i) = real(i - 1, dp)*h_theta_B
-        end do
-        do i = 1, np
-            phi(i) = real(i - 1, dp)*h_phi_B
-        end do
+        theta = nodes_of(nt, h_theta_B)
+        phi = nodes_of(np, h_phi_B)
         if (allocated(s_Bcovar_tp_B)) deallocate (s_Bcovar_tp_B)
         allocate (s_Bcovar_tp_B(2, ns_s_B + 1, ns_B))
         s_Bcovar_tp_B = 0.0_dp
         call ensure_grid_3d(bmod_grid, ns_B, n_theta_B, n_phi_B)
-        call ensure_grid_4d(delt_delp_V_grid, ns_B, n_theta_B, n_phi_B, 2)
+        call ensure_grid_4d(delt_delp_V_grid, ns_B, size(theta_v) + 1, size(phi_v) + 1, 2)
         if (use_B_r) then
             call ensure_grid_3d(br_grid, ns_B, n_theta_B, n_phi_B)
             call ensure_grid_3d(sqrt_g_ss_grid, ns_B, n_theta_B, n_phi_B)
@@ -1051,6 +1050,17 @@ contains
 
     contains
 
+        pure function nodes_of(n, h) result(x)
+            integer, intent(in) :: n
+            real(dp), intent(in) :: h
+            real(dp) :: x(n)
+            integer :: k
+
+            do k = 1, n
+                x(k) = real(k - 1, dp)*h
+            end do
+        end function nodes_of
+
         !> One flux surface of all grids. Every working array is local to the call.
         subroutine sample_surface(i)
             integer, intent(in) :: i
@@ -1058,10 +1068,11 @@ contains
             real(dp), allocatable :: values(:, :, :), shifts(:, :, :)
             real(dp) :: rho
 
-            allocate (values(5, nt, np), shifts(2, nt, np))
+            allocate (values(5, nt, np), shifts(2, size(theta_v), size(phi_v)))
             rho = max(real(i - 1, dp)*hs_B, AXIS_RHO)
             call hybrid_surface(h, rho*rho, sv, with_spectrum=.false.)
-            call hybrid_grid(h, sv, theta, phi, values, shifts, use_B_r)
+            call hybrid_grid(h, sv, theta, phi, values, use_B_r)
+            call hybrid_shifts(h, sv, theta_v, phi_v, shifts)
             s_Bcovar_tp_B(1, 1, i) = covar_scale*sv%ci
             s_Bcovar_tp_B(2, 1, i) = covar_scale*sv%cg
             bmod_grid(i, 1:nt, 1:np) = 1.0e4_dp*vmec_B_scale*values(1, :, :)
@@ -1071,8 +1082,8 @@ contains
                 ! The spline stores B_rho; splint_boozer_coord returns B_s.
                 br_grid(i, 1:nt, 1:np) = 2.0_dp*rho*covar_scale*values(3, :, :)
             end if
-            delt_delp_V_grid(i, 1:nt, 1:np, 1) = shifts(1, :, :)
-            delt_delp_V_grid(i, 1:nt, 1:np, 2) = shifts(2, :, :)
+            delt_delp_V_grid(i, :size(theta_v), :size(phi_v), 1) = shifts(1, :, :)
+            delt_delp_V_grid(i, :size(theta_v), :size(phi_v), 2) = shifts(2, :, :)
             if (use_del_tp_B) then
                 delt_delp_B_grid(i, 1:nt, 1:np, 1) = values(4, :, :)
                 delt_delp_B_grid(i, 1:nt, 1:np, 2) = values(5, :, :)
@@ -1082,8 +1093,8 @@ contains
         subroutine close_grid(v)
             real(dp), intent(inout) :: v(:, :, :)
 
-            v(:, n_theta_B, 1:np) = v(:, 1, 1:np)
-            v(:, :, n_phi_B) = v(:, :, 1)
+            v(:, size(v, 2), :) = v(:, 1, :)
+            v(:, :, size(v, 3)) = v(:, :, 1)
         end subroutine close_grid
     end subroutine compute_boozer_data_hybrid
 
@@ -1604,10 +1615,7 @@ contains
 
         periodic = [.false., .true., .true.]
 
-        allocate (y_batch(ns_B, n_theta_B, n_phi_B, 2))
-        y_batch(:, :, :, 1) = delt_delp_V_grid(:, :, :, 1)
-        y_batch(:, :, :, 2) = delt_delp_V_grid(:, :, :, 2)
-
+        y_batch = delt_delp_V_grid
         call construct_batch_splines_3d(x_min, x_max, y_batch, order, periodic, &
                                         delt_delp_V_batch_spline)
         delt_delp_V_batch_spline_ready = .true.
@@ -1623,9 +1631,7 @@ contains
                 delt_delp_B_batch_spline_ready = .false.
             end if
 
-            y_batch(:, :, :, 1) = delt_delp_B_grid(:, :, :, 1)
-            y_batch(:, :, :, 2) = delt_delp_B_grid(:, :, :, 2)
-
+            y_batch = delt_delp_B_grid
             call construct_batch_splines_3d(x_min, x_max, y_batch, order, periodic, &
                                             delt_delp_B_batch_spline)
             delt_delp_B_batch_spline_ready = .true.
