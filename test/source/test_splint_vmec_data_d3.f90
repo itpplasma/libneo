@@ -1,12 +1,15 @@
 !> Validate splint_vmec_data_d3 (third derivatives of the VMEC coordinate map
-!> R, Z, lambda) against central finite differences of splint_vmec_data_d2 on
-!> the LandremanPaul2021 QA reference equilibrium. The third derivatives feed
-!> the analytic second derivative of the curvilinear metric (boozer_field_metric
-!> d2g_B), so they must match the validated second-derivative routine.
+!> R, Z, lambda) against central finite differences of splint_vmec_data_d2, the
+!> first derivatives against differences of the values, and the second against
+!> differences of the first, on the LandremanPaul2021 QA reference equilibrium.
+!> The third derivatives feed the analytic second derivative of the curvilinear
+!> metric (boozer_field_metric d2g_B), so they must match the validated
+!> second-derivative routine.
 program test_splint_vmec_data_d3
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use new_vmec_stuff_mod, only: netcdffile
-    use spline_vmec_sub, only: spline_vmec_data, splint_vmec_data_d2, &
+    use spline_vmec_sub, only: spline_vmec_data, splint_lambda, &
+                               splint_vmec_data, splint_vmec_data_d2, &
                                splint_vmec_data_d3
     implicit none
 
@@ -25,6 +28,7 @@ program test_splint_vmec_data_d3
 
     failed = .false.
     do ip = 1, n_pts
+        call check_low_orders(stor(ip), tt(ip), pp(ip), failed)
         call check_point(stor(ip), tt(ip), pp(ip), failed)
     end do
 
@@ -32,6 +36,62 @@ program test_splint_vmec_data_d3
     print *, "splint_vmec_data_d3 matches finite differences of splint_vmec_data_d2"
 
 contains
+
+    !> jet(:, field) holds the value, (s, t, p) derivatives of R, Z, lambda.
+    subroutine eval_d1(s, t, p, jet)
+        real(dp), intent(in) :: s, t, p
+        real(dp), intent(out) :: jet(0:3, 3)
+        real(dp) :: A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota
+
+        call splint_vmec_data(s, t, p, A_phi, A_theta, dA_phi_ds, dA_theta_ds, aiota, &
+            jet(0, 1), jet(0, 2), jet(0, 3), jet(1, 1), jet(2, 1), jet(3, 1), &
+            jet(1, 2), jet(2, 2), jet(3, 2), jet(1, 3), jet(2, 3), jet(3, 3))
+    end subroutine eval_d1
+
+    !> Central differences of splint_vmec_data have an error of about h**2 times the
+    !> third derivative, which is below 1e-6 of the largest derivative here.
+    subroutine check_low_orders(s, t, p, failed)
+        real(dp), intent(in) :: s, t, p
+        logical, intent(inout) :: failed
+        real(dp), parameter :: H = 1.0e-4_dp
+        integer, parameter :: PACKED(3, 3) = &
+            reshape([1, 2, 3, 2, 4, 5, 3, 5, 6], [3, 3])
+        real(dp) :: jet(0:3, 3), up(0:3, 3), down(0:3, 3), d2(3, 6), step(3)
+        real(dp) :: alam, dl_dt, scale
+        integer :: i, j, f
+
+        call eval_d1(s, t, p, jet)
+        call eval_d2(s, t, p, d2)
+        do i = 1, 3
+            step = 0.0_dp
+            step(i) = H
+            call eval_d1(s + step(1), t + step(2), p + step(3), up)
+            call eval_d1(s - step(1), t - step(2), p - step(3), down)
+            do f = 1, 3
+                scale = maxval(abs(jet(1:3, f)))
+                call check((up(0, f) - down(0, f))/(2.0_dp*H), jet(i, f), &
+                           scale, failed)
+                do j = 1, 3
+                    call check((up(j, f) - down(j, f))/(2.0_dp*H), &
+                               d2(f, PACKED(i, j)), maxval(abs(d2(f, :))), &
+                               failed)
+                end do
+            end do
+        end do
+        call splint_lambda(s, t, p, alam, dl_dt)
+        call check(alam, jet(0, 3), abs(jet(0, 3)), failed)
+        call check(dl_dt, jet(2, 3), maxval(abs(jet(1:3, 3))), failed)
+    end subroutine check_low_orders
+
+    subroutine check(expected, value, scale, failed)
+        real(dp), intent(in) :: expected, value, scale
+        logical, intent(inout) :: failed
+        real(dp), parameter :: TOL = 1.0e-5_dp
+
+        if (abs(expected - value) <= TOL*scale) return
+        print *, "first or second derivative ", value, " expected ", expected
+        failed = .true.
+    end subroutine check
 
     !> Second derivatives (ss, st, sp, tt, tp, pp) of R, Z, lambda, stacked as
     !> d2(field, comp) with field 1=R, 2=Z, 3=lambda.
