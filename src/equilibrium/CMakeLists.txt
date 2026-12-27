@@ -5,6 +5,7 @@ add_library(equilibrium STATIC
     equilibrium_vmec.f90
     equilibrium_desc.f90
     equilibrium_gvec.f90
+    equilibrium_consistency.f90
     equilibrium_files.f90
 )
 

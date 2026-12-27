@@ -657,6 +657,18 @@ set_tests_properties(test_splint_vmec_data_d3 PROPERTIES
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   FIXTURES_REQUIRED vmec_wout)
 
+add_executable(test_radial_current.x source/test_radial_current.f90)
+target_link_libraries(test_radial_current.x neo)
+add_executable(test_solve_lambda.x source/test_solve_lambda.f90)
+target_link_libraries(test_solve_lambda.x boozer)
+add_test(NAME test_radial_current
+  COMMAND ${Python_EXECUTABLE} ${PROJECT_SOURCE_DIR}/test/scripts/check_radial_current.py
+          $<TARGET_FILE:test_radial_current.x> $<TARGET_FILE:test_solve_lambda.x>
+          wout.nc wout_li383.nc)
+set_tests_properties(test_radial_current PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  FIXTURES_REQUIRED "vmec_wout;vmec_wout_li383")
+
 add_executable(test_vmec_axis_field.x source/test_vmec_axis_field.f90)
 target_link_libraries(test_vmec_axis_field.x neo)
 add_test(NAME test_vmec_axis_field
