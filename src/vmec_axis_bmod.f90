@@ -3,7 +3,8 @@
 !> VMEC's radial differences leave errors in the harmonics of R and Z on the first
 !> surfaces that cancel in VMEC's own |B| but not in |B| rebuilt from radial splines
 !> of R, Z and lambda. There bmnc is regular, bmnc = rho**|m| P(s), and is used
-!> instead.
+!> instead. If lambda of the file was solved again, bmnc is not its field, and |B| on the
+!> half mesh of the new state takes its place.
 module vmec_axis_bmod
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use spl_three_to_five_sub, only: spl_reg
@@ -30,11 +31,14 @@ contains
     subroutine axis_bmod_init(b, wout_file)
         use nctools_module, only: nc_open, nc_close, nc_get, nc_inq_dim
         use netcdf, only: nf90_inq_varid, NF90_NOERR
-        use equilibrium_files, only: equilibrium_format, FORMAT_VMEC
+        use equilibrium_files, only: equilibrium_format, FORMAT_VMEC, radial_current_removed
+        use equilibrium_base, only: vmec_state_t
         type(axis_bmod_t), intent(out) :: b
         character(len=*), intent(in) :: wout_file
         integer :: ncid, lens(2), lasym, varid
         real(dp), allocatable :: buf(:, :), axm(:), axn(:)
+        type(vmec_state_t) :: st
+        logical :: removed
 
         if (equilibrium_format(wout_file) /= FORMAT_VMEC) return
         call nc_open(trim(wout_file), ncid)
@@ -48,16 +52,58 @@ contains
             b%xn = nint(axn)
             b%hs = 1.0_dp/real(lens(2) - 1, dp)
             b%s_first = 0.5_dp*b%hs
+            removed = radial_current_removed(wout_file, st)
             call nc_get(ncid, 'bmnc', buf)
+            if (removed) call half_mesh_field(b, st, buf)
             call fit(b, buf(:, 2:), b%bc)
             call nc_get(ncid, 'lasym__logical__', lasym)
             if (lasym == 1) then
                 call nc_get(ncid, 'bmns', buf)
+                if (removed) call half_mesh_field(b, st, buf, sine=.true.)
                 call fit(b, buf(:, 2:), b%bs)
             end if
         end if
         call nc_close(ncid)
     end subroutine axis_bmod_init
+
+    !> Harmonics of |B| of st in the modes of b. The first half surface keeps its lambda and
+    !> the harmonics of the file.
+    subroutine half_mesh_field(b, st, harmonics, sine)
+        use equilibrium_base, only: vmec_state_t
+        use equilibrium_consistency, only: surface_field_strength
+        type(axis_bmod_t), intent(in) :: b
+        type(vmec_state_t), intent(in) :: st
+        real(dp), intent(inout) :: harmonics(:, :)
+        logical, intent(in), optional :: sine
+        real(dp), parameter :: TWOPI = 8.0_dp*atan(1.0_dp)
+        real(dp), allocatable :: field(:, :), theta(:), phi(:)
+        real(dp) :: shift
+        integer :: nt, np, j, k, l, n_max
+
+        n_max = maxval(abs(st%xn))/st%nfp
+        nt = 6*maxval(st%xm) + 5
+        np = merge(6*n_max + 5, 1, n_max > 0)
+        allocate (field(nt, np), theta(nt), phi(np))
+        theta = [(TWOPI*(l - 1)/nt, l=1, nt)]
+        phi = [(TWOPI*(l - 1)/(np*st%nfp), l=1, np)]
+        shift = 0.0_dp
+        if (present(sine)) shift = merge(0.25_dp*TWOPI, 0.0_dp, sine)
+        !$omp parallel do private(field, k, l)
+        do j = 2, st%ns - 1
+            call surface_field_strength(st, j, field)
+            do k = 1, size(b%xm)
+                harmonics(k, j + 1) = 0.0_dp
+                do l = 1, np
+                    harmonics(k, j + 1) = harmonics(k, j + 1) + sum(field(:, l) &
+                        *cos(b%xm(k)*theta - b%xn(k)*phi(l) - shift))
+                end do
+                harmonics(k, j + 1) = harmonics(k, j + 1)/(nt*np)
+                if (b%xm(k) /= 0 .or. b%xn(k) /= 0) &
+                    harmonics(k, j + 1) = 2.0_dp*harmonics(k, j + 1)
+            end do
+        end do
+        !$omp end parallel do
+    end subroutine half_mesh_field
 
     subroutine fit(b, c, coef)
         type(axis_bmod_t), intent(inout) :: b

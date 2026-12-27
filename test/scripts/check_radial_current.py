@@ -10,6 +10,10 @@ origin of theta shifted has sine and cosine amplitudes and the same current.
 
 solve_lambda must remove the current. Its solution does not depend on lambda in the file,
 so the damaged copy must give the same remaining current, and a larger field error.
+
+open_equilibrium must take this solution exactly for the files with a large current, never
+with remove_radial_current = .false., and never for a copy whose last surface crosses the
+one before. The grid of the splines must stay that of the modes of R and Z.
 """
 import re
 import shutil
@@ -85,11 +89,33 @@ def measured(test_x, wout):
 
 
 def solved(solve_x, wout):
-    """Remaining radial current and field error of the file."""
+    """Remaining radial current and field error, checks of open_equilibrium passed, solved."""
     proc = subprocess.run([solve_x, str(wout)], capture_output=True, text=True, timeout=300)
     found = re.search(r"current +(\S+) +(\S+) +field error +(\S+)", proc.stdout)
     assert proc.returncode == 0 and found, (proc.stdout + proc.stderr)[-3000:]
-    return float(found.group(2)), float(found.group(3))
+    before, left, error = map(float, found.groups())
+    opened = [(a == "T", b == "T", float(c), int(n)) for a, b, c, n in re.findall(
+        r"open: remove +(\w) +solved +(\w) +current +(\S+) +nodes +(\d+)", proc.stdout)]
+    axis = [float(x) for x in proc.stdout.split("axis")[1].split()[:2]]
+    file, default = opened
+    good = file[:3] == (False, False, before)
+    good &= default[2] == (left if default[1] else before) and default[3] == file[3]
+    good &= default[1] <= (before > LARGE)
+    # The first harmonics of |B| follow the field by less than the change of the field.
+    change = abs(axis[1] - axis[0])
+    good &= change <= 10*error*abs(axis[0]) and (change > 0) == default[1]
+    return left, error, good, default[1]
+
+
+def cross_edge(wout, copy, factor=3.0):
+    """Moves the last surface inwards by more than its distance to the one before."""
+    shutil.copy(wout, copy)
+    with Dataset(copy, "a") as data:
+        m, n = data["xm"][:], data["xn"][:]
+        k = int(np.flatnonzero((m == 1) & (n == 0))[0])
+        for name in ("rmnc", "zmns"):
+            data[name][-1, k] -= factor*(data[name][-1, k] - data[name][-2, k])
+        data["lmns"][:] = 1.5*data["lmns"][:]
 
 
 def shift_theta(wout, copy, shift=0.7):
@@ -101,6 +127,10 @@ def shift_theta(wout, copy, shift=0.7):
             x = data[name][:]
             data.createVariable(twin, "f8", data[name].dimensions)[:] = sign*sin*x
             data[name][:] = cos*x
+        nyquist = data["xm_nyq"][:]*shift
+        x = data["bmnc"][:]
+        data.createVariable("bmns", "f8", data["bmnc"].dimensions)[:] = -np.sin(nyquist)*x
+        data["bmnc"][:] = np.cos(nyquist)*x
         for name, twin in (("raxis_cc", "raxis_cs"), ("zaxis_cs", "zaxis_cc")):
             data.createVariable(twin, "f8", data[name].dimensions)[:] = 0
         data["lasym__logical__"][...] = 1
@@ -131,8 +161,18 @@ def main():
             value, other = measured(test_x, wout)[0], measured(test_x, shifted)[0]
             print(f"{Path(wout).name} with shifted theta: {other:.6e} instead of {value:.6e}")
             failed |= abs(other/value - 1) > 1e-3
-            (left, error), (left_damaged, error_damaged), (left_shifted, error_shifted) = (
-                solved(solve_x, path) for path in (wout, damaged, shifted))
+            results = [solved(solve_x, path) for path in (wout, damaged, shifted)]
+            (left, error, *_), (left_damaged, error_damaged, *_), \
+                (left_shifted, error_shifted, *_) = results
+            taken = [x[3] for x in results]
+            print(f"  open_equilibrium solves lambda: {taken}, checks {[x[2] for x in results]}")
+            failed |= not all(x[2] for x in results) or taken != [value > LARGE, True,
+                                                                  value > LARGE]
+            crossed = Path(work)/("crossed_" + Path(wout).name)
+            cross_edge(wout, crossed)
+            _, _, good, taken = solved(solve_x, crossed)
+            print(f"  crossing surfaces: solved {taken}, checks {good}")
+            failed |= taken or not good
             print(f"  solved: current {left:.3e}, {left_damaged:.3e}, {left_shifted:.3e}, "
                   f"field error {error:.3e}, {error_damaged:.3e}, {error_shifted:.3e}")
             # The modes of the solution that the file does not have limit the rest.

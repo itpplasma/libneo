@@ -60,23 +60,48 @@ bounce action by the integral of -(v_par/B) r dphi.
 over the plasma, `equilibrium_files: radial_current`) and warns above 1 %. No setting turns
 the warning off.
 
-`register_consistent_equilibrium(file, name, field_error)` solves R = 0 for lambda on the
-surfaces of the file, at its iota and with more modes, and registers the result under `name`.
-This lambda minimizes the integral of B**2 sqrt(g), and the file exceeds the minimum by the
-integral of |delta B|**2 sqrt(g). `field_error` is the resulting root mean square of delta B
-relative to B, exact for these surfaces. The error of the surfaces remains.
+VMEC solves R = 0 for the modes of lambda in the file. The metric couples them to higher
+modes, where R remains. The tables `bsubumnc` and `bsubvmnc` hide it, since VMEC cuts them
+off at the same modes. For a VMEC file above 1 % `open_equilibrium` solves the equation
+again with half as many modes more plus three, on the surfaces and with the iota of the
+file. This lambda minimizes the integral of B**2 sqrt(g), and the file exceeds the minimum
+by the integral of |delta B|**2 sqrt(g). A second message gives the root mean
+square of delta B relative to B and the drift by the radial current that is left.
+
+- lambda is only replaced if R falls on every surface, measured on another grid than that of
+  the solution. Where surfaces cross, no lambda removes R, and the field of the file is kept
+  with a message.
+- The force error J x B - grad p is no criterion. Its radial part takes differences between
+  surfaces and amplifies their noise by 1/ds. R has derivatives within a surface only.
+- R, Z, iota, pressure and toroidal flux stay those of the file. Their errors remain, and an
+  equilibrium with more modes is better.
+- `equilibrium_files: remove_radial_current = .false.` keeps the field of the file, for
+  example to compare with other codes. `lambda_solved` tells what the last opening gave.
+- Files below 1 %, DESC and GVEC files and equilibria in memory are never changed. Derivatives
+  belong to the state they were given.
+- The Python transform in `libneo/boozer.py` reads the tables of the file and is not changed.
+- The splines keep the grid of the modes of the file, since the additional amplitudes are
+  small. Twice as many nodes change none of the losses below by more than one.
+
+Checked against the field of the coils at the same points, in vacuum equilibria of 272 runs
+for [QUASR](https://doi.org/10.5281/zenodo.10050655) devices solved with VMEC++. The error is
+that of the radial grad-B drift, root mean square over eight surfaces, as median over the
+runs above 1 %:
+
+| Modes m < and abs(n) <= | Runs | Above 1 % | Error, file | Error, solved lambda | Runs with a larger error |
+|---|---|---|---|---|---|
+| 5 | 144 | 128 | 28.5 % | 4.1 % | 2 |
+| 8 | 128 | 98 | 12.7 % | 1.3 % | 0 |
 
 3.5 MeV alphas lost of 2048 within 10 ms, in canonical flux and in Boozer coordinates. All but
-the first file were solved with VMEC++. The
-numbers for the solved lambda come from the lost and a fifth of the confined alphas, with the
-standard error of this sample:
+the first file were solved with VMEC++. The runs of a row start the same alphas:
 
 | Equilibrium | Modes m < | Radial current | Flux | Boozer | Flux, solved lambda | Boozer, solved lambda |
 |---|---|---|---|---|---|---|
-| Landreman-Paul QA, published | 5 | 3.6 % | 151 | 152 | 112 +- 6 | 111 +- 6 |
+| Landreman-Paul QA, published | 5 | 3.6 % | 151 | 152 | 112 | 111 |
 | with more modes | 8 | 0.3 % | 113 | 113 | | |
 | with more modes | 11 | 0.3 % | 114 | 114 | | |
-| QA, beta = 0.5 %, with the published modes | 5 | 2.7 % | 243 | 263 | 189 +- 7 | 199 +- 12 |
+| QA, beta = 0.5 %, with the published modes | 5 | 2.7 % | 243 | 263 | 193 | 195 |
 | with more modes | 8 | 0.5 % | 198 | 198 | | |
 | with more modes | 11 | 0.3 % | 205 | 205 | | |
 

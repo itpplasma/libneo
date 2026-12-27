@@ -14,7 +14,8 @@ module equilibrium_consistency
     implicit none
     private
 
-    public :: radial_current_drift, surface_metric
+    public :: radial_current_drift, surface_metric, surface_field_strength, &
+              current_falls
 
     !> Two quasi-axisymmetric files above it lost 20 to 40 % more alpha particles than with
     !> enough modes. Below it more modes did not change the losses.
@@ -50,6 +51,32 @@ contains
         ratio = sqrt(sum(part(1, :))/max(sum(part(2, :)), tiny(1.0_dp)))
     end function radial_current_drift
 
+    !> Whether the radial current of solved is smaller than that of st on every surface whose
+    !> lambda was solved. The grid is not the one of the solution, so that a lambda which
+    !> fits only its own grid, as next to crossing surfaces, does not pass.
+    logical function current_falls(st, solved)
+        type(vmec_state_t), intent(in) :: st, solved
+        real(dp), allocatable :: d_theta(:, :), d_phi(:, :)
+        real(dp) :: before(2), after(2)
+        integer :: n_max, n_theta, n_phi, j
+
+        n_max = maxval(abs(solved%xn))/solved%nfp
+        n_theta = 8*maxval(abs(solved%xm)) + 7
+        n_phi = merge(8*n_max + 7, 1, n_max > 0)
+        allocate (d_theta(n_theta, n_theta), d_phi(n_phi, n_phi))
+        call differentiation(1, d_theta)
+        call differentiation(st%nfp, d_phi)
+        current_falls = .true.
+        !$omp parallel do schedule(dynamic) private(before, after) &
+        !$omp& reduction(.and.:current_falls)
+        do j = 2, st%ns - 1
+            call surface_drifts(st, j, d_theta, d_phi, before)
+            call surface_drifts(solved, j, d_theta, d_phi, after)
+            current_falls = current_falls .and. after(1) < before(1)
+        end do
+        !$omp end parallel do
+    end function current_falls
+
     !> Mean squares of the drifts by the radial current and by grad B at s = (j - 1/2)/(ns - 1),
     !> with a common factor.
     subroutine surface_drifts(st, j, d_theta, d_phi, square)
@@ -81,13 +108,34 @@ contains
         square = [sum((sqg*current)**2), sum((sqg*gradient)**2)]/size(sqg)
     end subroutine surface_drifts
 
+    !> |B| at s = (j - 1/2)/(ns - 1) on a uniform grid of theta and of one field period of phi.
+    subroutine surface_field_strength(st, j, B)
+        type(vmec_state_t), intent(in) :: st
+        integer, intent(in) :: j
+        real(dp), intent(out) :: B(:, :)
+        real(dp), allocatable :: a(:, :, :)
+        real(dp), allocatable, dimension(:, :) :: sqg, up_t, up_p
+
+        allocate (a(size(B, 1), size(B, 2), 3))
+        allocate (sqg, up_t, up_p, mold=B)
+        call surface_metric(st, j, a, sqg)
+        call synthesize(st, st%lmnc(:, j), st%lmns(:, j), 0, -1, up_t)
+        call synthesize(st, st%lmnc(:, j), st%lmns(:, j), 1, 0, up_p)
+        up_t = st%iotas(j) + up_t
+        up_p = 1.0_dp + up_p
+        B = abs(st%phi(st%ns - 1))/TWOPI*sqrt((a(:, :, 1)*up_t**2 &
+            + 2.0_dp*a(:, :, 2)*up_t*up_p + a(:, :, 3)*up_p**2)/sqg)
+    end subroutine surface_field_strength
+
     !> g_tt, g_tp and g_pp over |sqrt(g)| between the surfaces j - 1 and j on a uniform grid
     !> of theta and of one field period of phi.
-    subroutine surface_metric(st, j, a, sqg)
+    subroutine surface_metric(st, j, a, sqg, regular)
         type(vmec_state_t), intent(in) :: st
         integer, intent(in) :: j
         real(dp), intent(out) :: a(:, :, :)
         real(dp), intent(out), optional :: sqg(:, :)
+        !> sqrt(g) has the same sign everywhere. Otherwise surfaces cross.
+        logical, intent(out), optional :: regular
         real(dp), allocatable, dimension(:) :: c, s, c_s, s_s
         real(dp), allocatable, dimension(:, :) :: R, R_s, R_t, R_p, Z_s, Z_t, Z_p
         integer :: nt, np
@@ -109,7 +157,9 @@ contains
         call synthesize(st, c, s, 1, 0, Z_t)
         call synthesize(st, c, s, 0, 1, Z_p)
         ! R_s serves as |sqrt(g)| from here on.
-        R_s = abs(R*(R_t*Z_s - R_s*Z_t))
+        R_s = R*(R_t*Z_s - R_s*Z_t)
+        if (present(regular)) regular = minval(R_s)*maxval(R_s) > 0.0_dp
+        R_s = abs(R_s)
         a(:, :, 1) = (R_t**2 + Z_t**2)/R_s
         a(:, :, 2) = (R_t*R_p + Z_t*Z_p)/R_s
         a(:, :, 3) = (R**2 + R_p**2 + Z_p**2)/R_s

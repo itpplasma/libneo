@@ -106,6 +106,7 @@ contains
    end subroutine vmec_angular_grid
 
    subroutine setup_angular_grid_and_fourier_synthesis
+      use equilibrium_files, only: file_modes
       use new_vmec_stuff_mod, only: axm, axn, multharm, nper, nstrm, &
                                     n_theta, n_phi, h_theta, h_phi, sR, sZ, slam, ns_s, ns_tp
       use vector_potentail_mod, only: ns
@@ -128,8 +129,8 @@ contains
 
       print *, 'VMEC ns = ', ns, ' m_max = ', m_max, ' n_max = ', n_max
 
-      call vmec_angular_grid(m_max, n_max, multharm, nper, ns_tp, n_theta, n_phi, &
-                             h_theta, h_phi)
+      call vmec_angular_grid(file_modes(1), file_modes(2), multharm, nper, ns_tp, &
+                             n_theta, n_phi, h_theta, h_phi)
       twopi = 8.d0*atan2(1.d0, 1.d0)
 
       ! Setup exponential arrays

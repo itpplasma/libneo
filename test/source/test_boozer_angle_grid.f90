@@ -1,15 +1,18 @@
 !> Two nodes per period of the highest VMEC mode are too few for |B| over the Boozer
 !> angles. The table must refine itself until d|B|/dtheta_B, which gives the radial drift,
-!> agrees with a table of eight nodes per period.
+!> agrees with a table of eight nodes per period. The field is that of the file, since two
+!> nodes per period of its modes also leave an error in the splines of a solved lambda.
 program test_boozer_angle_grid
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use boozer_sub, only: get_boozer_coordinates, splint_boozer_coord, sfl_quality_config_t
+    use equilibrium_files, only: remove_radial_current
     use periodic_grid, only: DERIVATIVE_LIMIT
     implicit none
     integer, parameter :: COUNT = 2000
     type(sfl_quality_config_t) :: coarse
     real(dp) :: slopes(COUNT, 2), error
 
+    remove_radial_current = .false.
     coarse%allow_poor_equilibrium = .true.
     coarse%override_reason = 'test_boozer_angle_grid: coarse public fixture'
     call get_boozer_coordinates('wout_li383.nc', quality=coarse, grid_refinment=2)

@@ -353,7 +353,6 @@ add_library(boozer STATIC
     src/boozer_chartmap_types.f90
     src/boozer_surface.f90
     src/vmec_axis_bmod.f90
-    src/equilibrium_lambda.f90
     src/boozer_hybrid.f90
     src/boozer_hybrid_routes.f90
     src/boozer_hybrid_quality.f90

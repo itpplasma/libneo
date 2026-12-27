@@ -6,13 +6,16 @@ add_library(equilibrium STATIC
     equilibrium_desc.f90
     equilibrium_gvec.f90
     equilibrium_consistency.f90
+    equilibrium_lambda.f90
     equilibrium_files.f90
 )
 
+find_package(LAPACK REQUIRED)
 target_link_libraries(equilibrium PUBLIC
     nctools
     interpolate
     fortio::fortio
+    LAPACK::LAPACK
 )
 
 set_property(TARGET equilibrium PROPERTY

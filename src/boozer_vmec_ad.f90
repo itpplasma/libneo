@@ -96,6 +96,8 @@ module boozer_vmec_ad
         type(boozer_surface_lin_t) :: lin
         integer :: nstrm = 0, kpar = 0, ns = 0, nper = 1, ns_s = 5, ns_A = 5
         integer :: mboz = 0, nboz = 0, mnboz = 0, mmax = 0, nmax = 0
+        !> Largest modes of the file, which set the grid of the splines (file_modes).
+        integer :: grid_m = 0, grid_n = 0
         real(dp) :: hs = 0.0_dp, torflux = 0.0_dp, fac_r = 1.0_dp, fac_b = 1.0_dp
         !> wout phi at the edge (Wb) and Rmajor_p (m)
         real(dp) :: phiedge = 0.0_dp, rmajor = 0.0_dp
@@ -303,7 +305,7 @@ contains
         ctx%fac_r = 1.0e2_dp*vmec_RZ_scale
         ctx%fac_b = 1.0e4_dp*vmec_B_scale
         call read_wout_data(ctx)
-        call vmec_angular_grid(ctx%mmax, ctx%nmax, multharm, ctx%nper, ns_tp, &
+        call vmec_angular_grid(ctx%grid_m, ctx%grid_n, multharm, ctx%nper, ns_tp, &
                                nth, nph, h_theta, h_phi)
         ctx%grid = boozer_angle_grid_t(n_theta=nth, n_phi=nph, ns_tp=ns_tp, &
                                        h_theta=h_theta, h_phi=h_phi)
@@ -353,6 +355,7 @@ contains
                                       almnc, aiota, phi, sps, s, nsurfm, nstrm, &
                                       kpar, nper, rmajor
         use vmec_alloc_sub, only: new_allocate_vmec_stuff, new_deallocate_vmec_stuff
+        use equilibrium_files, only: file_modes
         use vmecin_sub, only: vmecin
         use spline_vmec_sub, only: resolve_axis_healing_mode, &
                                    determine_nheal_for_axis
@@ -378,6 +381,8 @@ contains
         ctx%xn = nint(axn)
         ctx%mmax = maxval(abs(ctx%xm))
         ctx%nmax = maxval(abs(ctx%xn))
+        ctx%grid_m = file_modes(1)
+        ctx%grid_n = file_modes(2)
         ctx%axisym = all(ctx%xn == 0)
         allocate (ctx%r0(nstrm, 0:kpar), ctx%z0(nstrm, 0:kpar), ctx%l0(nstrm, 0:kpar))
         allocate (ctx%iota0(0:kpar))
