@@ -44,6 +44,42 @@ lambda carry no interpolation error. Consumers read them on
 A new source extends `equilibrium_t` with `load`, `harmonics` and `profiles`
 and is added to `equilibrium_files`.
 
+## Radial current
+
+An equilibrium has no current across its surfaces. A file with too few modes of lambda has
+one, R = d_theta B_phi - d_phi B_theta, and it changes the radial drift of a guiding centre by
+
+    v_par**2 R/(Omega B sqrt(g)).
+
+Boozer coordinates exist only for R = 0. Otherwise their two constructions differ: the
+Jacobian route (sqrt(g) B**2 a flux function) keeps B dl along field lines, and the covariant
+route (B_theta and B_phi flux functions) changes it by r dphi with d_theta r = R, and the
+bounce action by the integral of -(v_par/B) r dphi.
+
+`open_equilibrium` measures the drift by R relative to the grad-B drift (root mean square
+over the plasma, `equilibrium_files: radial_current`) and warns above 1 %. No setting turns
+the warning off.
+
+`register_consistent_equilibrium(file, name, field_error)` solves R = 0 for lambda on the
+surfaces of the file, at its iota and with more modes, and registers the result under `name`.
+This lambda minimizes the integral of B**2 sqrt(g), and the file exceeds the minimum by the
+integral of |delta B|**2 sqrt(g). `field_error` is the resulting root mean square of delta B
+relative to B, exact for these surfaces. The error of the surfaces remains.
+
+3.5 MeV alphas lost of 2048 within 10 ms, in canonical flux and in Boozer coordinates. All but
+the first file were solved with VMEC++. The
+numbers for the solved lambda come from the lost and a fifth of the confined alphas, with the
+standard error of this sample:
+
+| Equilibrium | Modes m < | Radial current | Flux | Boozer | Flux, solved lambda | Boozer, solved lambda |
+|---|---|---|---|---|---|---|
+| Landreman-Paul QA, published | 5 | 3.6 % | 151 | 152 | 112 +- 6 | 111 +- 6 |
+| with more modes | 8 | 0.3 % | 113 | 113 | | |
+| with more modes | 11 | 0.3 % | 114 | 114 | | |
+| QA, beta = 0.5 %, with the published modes | 5 | 2.7 % | 243 | 263 | 189 +- 7 | 199 +- 12 |
+| with more modes | 8 | 0.5 % | 198 | 198 | | |
+| with more modes | 11 | 0.3 % | 205 | 205 | | |
+
 ## Equilibria in memory
 
 `mesh_equilibrium_t%set_state` takes the arrays of a `wout` file from a running

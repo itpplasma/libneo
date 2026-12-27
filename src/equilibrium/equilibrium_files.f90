@@ -4,7 +4,11 @@
 !> register_equilibrium gives an equilibrium in memory, for example from a solver
 !> called through its API, a name. Every reader that takes a file name takes that
 !> name as well. Register and release outside parallel regions.
+!>
+!> open_equilibrium always measures the radial current of the equilibrium and warns if it
+!> is large. No setting turns that off.
 module equilibrium_files
+    use, intrinsic :: iso_fortran_env, only: dp => real64
     use equilibrium_base, only: equilibrium_t
     use equilibrium_vmec, only: vmec_equilibrium_t
     use equilibrium_desc, only: desc_equilibrium_t
@@ -27,6 +31,12 @@ module equilibrium_files
     end type entry_t
 
     type(entry_t), pointer, save :: registry => null()
+
+    !> Radial drift by the radial current of the last opened equilibrium relative to its
+    !> grad-B drift (equilibrium_consistency), -1 before.
+    real(dp), public, protected :: radial_current = -1.0_dp
+    character(len=:), allocatable, save :: warned_file
+    real(dp), save :: warned_current
 
 contains
 
@@ -156,6 +166,32 @@ contains
             print *, 'open_equilibrium: ', text
             error stop 'open_equilibrium failed'
         end if
+        if (len(text) == 0) call check_radial_current(trim(file), eq)
     end subroutine open_equilibrium
+
+    !> Readers open a file several times. The warning appears once per file and value.
+    subroutine check_radial_current(file, eq)
+        use, intrinsic :: iso_fortran_env, only: error_unit
+        use equilibrium_base, only: vmec_state_t
+        use equilibrium_consistency, only: LARGE_RADIAL_CURRENT, radial_current_drift
+        character(len=*), intent(in) :: file
+        class(equilibrium_t), intent(in) :: eq
+        type(vmec_state_t) :: st
+
+        call eq%state(st)
+        radial_current = radial_current_drift(st)
+        if (radial_current <= LARGE_RADIAL_CURRENT) return
+        if (allocated(warned_file)) then
+            if (warned_file == file .and. radial_current == warned_current) return
+            deallocate (warned_file)
+        end if
+        allocate (warned_file, source=file)
+        warned_current = radial_current
+        write (error_unit, '(a,f0.1,a)') 'WARNING: '//file//' has a radial current, '// &
+            'which changes the radial drift by ', 100.0_dp*radial_current, &
+            ' % of the grad-B drift.'
+        write (error_unit, '(a)') 'An equilibrium has none. Orbits, losses and Boozer '// &
+            'coordinates can be wrong. Solve with more poloidal and toroidal modes.'
+    end subroutine check_radial_current
 
 end module equilibrium_files
