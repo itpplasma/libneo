@@ -15,54 +15,40 @@ module equilibrium_lambda
     implicit none
     private
 
-    public :: solve_lambda, register_consistent_equilibrium
+    public :: solve_lambda
 
     real(dp), parameter :: TWOPI = 8.0_dp*atan(1.0_dp)
 
 contains
 
-    !> Opens file and registers it under name with lambda from solve_lambda. field_error is
-    !> the root mean square of delta B relative to B over the plasma.
-    subroutine register_consistent_equilibrium(file, name, field_error)
-        use equilibrium_base, only: equilibrium_t
-        use equilibrium_files, only: open_equilibrium, register_equilibrium
-        use equilibrium_mesh, only: mesh_equilibrium_t
-        character(len=*), intent(in) :: file, name
-        real(dp), intent(out), optional :: field_error
-        class(equilibrium_t), allocatable :: source
-        type(mesh_equilibrium_t) :: solved
-        type(vmec_state_t) :: st
-        real(dp) :: error
-
-        call open_equilibrium(trim(file), source)
-        call source%state(st)
-        call solve_lambda(st, error)
-        call solved%set_state(st)
-        solved%phiedge = source%phiedge
-        call register_equilibrium(name, solved)
-        if (present(field_error)) field_error = error
-    end subroutine register_consistent_equilibrium
-
     !> Replaces lambda. The mode list grows to half as many modes again and three more in
-    !> both angles, with the additional amplitudes of R and Z zero.
-    subroutine solve_lambda(st, field_error)
+    !> both angles, with the additional amplitudes of R and Z zero. If surfaces cross, the
+    !> energy has no minimum, st stays as it is and crossing is their number.
+    subroutine solve_lambda(st, field_error, crossing)
         type(vmec_state_t), intent(inout) :: st
         real(dp), intent(out) :: field_error
+        integer, intent(out) :: crossing
         type(vmec_state_t) :: wide
         real(dp) :: excess, energy, part(2)
+        logical :: regular
         integer :: j
 
         call widen(st, wide)
         excess = 0.0_dp
         energy = 0.0_dp
-        !$omp parallel do schedule(dynamic) private(part) reduction(+:excess, energy)
+        crossing = 0
+        !$omp parallel do schedule(dynamic) private(part, regular) &
+        !$omp& reduction(+:excess, energy, crossing)
         ! The first surface keeps its lambda, since its metric is extrapolated from the second.
         do j = 2, st%ns - 1
-            call solve_surface(wide, j, part)
+            call solve_surface(wide, j, part, regular)
+            if (.not. regular) crossing = crossing + 1
             excess = excess + part(1)
             energy = energy + part(2)
         end do
         !$omp end parallel do
+        field_error = 0.0_dp
+        if (crossing > 0) return
         field_error = sqrt(max(excess, 0.0_dp)/energy)
         st = wide
     end subroutine solve_lambda
@@ -114,12 +100,14 @@ contains
     end subroutine widen
 
     !> lambda between the surfaces j - 1 and j. part returns the excess of the energy of the
-    !> file and the energy, both with the factor psi'**2.
-    subroutine solve_surface(st, j, part)
+    !> file and the energy, both with the factor psi'**2. regular is false if sqrt(g) changes
+    !> its sign.
+    subroutine solve_surface(st, j, part, regular)
         use equilibrium_consistency, only: surface_metric
         type(vmec_state_t), intent(inout) :: st
         integer, intent(in) :: j
         real(dp), intent(out) :: part(2)
+        logical, intent(out) :: regular
         !> Fourier coefficients <a cos(k theta - l nfp phi)> and with sin of g_tt/sqrt(g),
         !> g_tp/sqrt(g) and g_pp/sqrt(g).
         real(dp), allocatable :: a(:, :, :), fc(:, :, :), fs(:, :, :)
@@ -134,7 +122,9 @@ contains
         nt = 6*m_max + 5
         np = merge(6*n_max + 5, 1, n_max > 0)
         allocate (a(nt, np, 3))
-        call surface_metric(st, j, a)
+        part = 0.0_dp
+        call surface_metric(st, j, a, regular=regular)
+        if (.not. regular) return
         call coefficients
 
         modes = st%mnmax - 1  ! without the constant
@@ -166,7 +156,8 @@ contains
             allocate (factor, source=matrix)
             allocate (x, source=rhs)
             call dposv('U', unknowns, 1, factor, unknowns, x, unknowns, info)
-            if (info /= 0) error stop 'solve_lambda: the metric is not positive definite'
+            regular = info == 0
+            if (.not. regular) return
             new_energy = energy(x)
             st%lmns(2:, j) = x(:modes)
             if (half == 2) st%lmnc(2:, j) = x(modes + 1:)

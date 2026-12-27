@@ -19,12 +19,15 @@ program test_sfl_quality
                                      sfl_quality_check, SFL_OK, SFL_ERR_RESOLUTION, &
                                      SFL_ERR_FORCE_BALANCE
     use boozer_vmec_ad, only: boozer_ad_context_t, boozer_ad_init
+    use equilibrium_files, only: remove_radial_current
     implicit none
 
     logical :: failed
     integer, parameter :: KS(3) = [1, 8, 16]
 
     failed = .false.
+    ! The references are the errors of the files.
+    remove_radial_current = .false.
     call check_reference('wout_circular_tokamak.nc', 7.368343302587206e-06_dp, &
                          [7.878128988601874e-05_dp, 2.285497830151195e-05_dp, &
                           2.975357900882880e-04_dp], &
