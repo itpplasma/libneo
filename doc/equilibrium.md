@@ -91,7 +91,7 @@ runs above 1 %:
 | Modes m < and abs(n) <= | Runs | Above 1 % | Error, file | Error, solved lambda | Runs with a larger error |
 |---|---|---|---|---|---|
 | 5 | 144 | 128 | 28.5 % | 4.1 % | 2 |
-| 8 | 128 | 98 | 12.7 % | 1.3 % | 0 |
+| 8 | 128 | 98 | 12.7 % | 1.2 % | 0 |
 
 3.5 MeV alphas lost of 2048 within 10 ms, in canonical flux and in Boozer coordinates. All but
 the first file were solved with VMEC++. The runs of a row start the same alphas:
