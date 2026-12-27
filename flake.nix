@@ -5,33 +5,33 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     fortio = {
-      url = "github:lazy-fortran/fortio/883ba6a49c442a1bd6dcd31064bfa645625d39cb";
+      url = "github:lazy-fortran/fortio/26889d0c1b6c54c99e2d6d8e7f9f38c3e490c316";
       flake = false;
     };
     fortstd = {
-      url = "github:lazy-fortran/fortstd/3976edc68dadd33e9f91423abbd62d7ad615d487";
+      url = "github:lazy-fortran/fortstd/24708b47ec0039780f0124eebf9f0264a169d130";
       flake = false;
     };
     # Pins of Fortio and FortStd.
     fortzip = {
-      url = "github:lazy-fortran/fortzip/17fa20a5f757f092c27b98d56ab15cd881552c05";
+      url = "github:lazy-fortran/fortzip/afb5e2454cfc8810fcd5f9437928fb54b84c4e69";
       flake = false;
     };
     fortrt = {
-      url = "github:lazy-fortran/fortrt/47ae7ab105b1228c1b4d8feec47d11c43a0f17d2";
+      url = "github:lazy-fortran/fortrt/017ad44c4b0311ecbdb28676af220da0d02407a0";
       flake = false;
     };
     fortnum = {
-      url = "github:lazy-fortran/fortnum/29ffb6df7b736895a3e73eb8a3fe8c7d8098e72d";
+      url = "github:lazy-fortran/fortnum/3ca42bfff96c50ee81cd7db2a7724cedd3568be5";
       flake = false;
     };
     fortfem = {
-      url = "github:lazy-fortran/fortfem/8bde5bb86f9df6e37528b8a2f49178a77d8418d7";
+      url = "github:lazy-fortran/fortfem/ec09a2a98bc21d8d575a141a02bb572361e9b17f";
       flake = false;
     };
     # FortFEM's own CMake pin of its sparse solver dependency.
     fortsparse = {
-      url = "github:lazy-fortran/fortsparse/c7827d9205307d8875d7e0c473899ae59d185a42";
+      url = "github:lazy-fortran/fortsparse/512c04987c2cf03b3bb21e07954a5780ce3354c3";
       flake = false;
     };
   };
