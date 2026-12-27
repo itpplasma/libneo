@@ -791,15 +791,16 @@ contains
   subroutine nc_create(filename, ncid, fileformat_version)
     character(len=*), intent(in) :: filename
     integer, intent(out) :: ncid
-    character(len=*), intent(in out), optional :: fileformat_version
+    character(len=*), intent(in), optional :: fileformat_version
 
-    if (.not. present(fileformat_version)) then
-       fileformat_version = '1.0'
-    end if
+    character(len=:), allocatable :: version
+
+    version = '1.0'
+    if (present(fileformat_version)) version = fileformat_version
 
     write (*,*) "Creating NetCDF-4 File: ", filename
     call nf90_check(nf90_create(filename, NF90_NETCDF4, ncid))
-    call nf90_check(nf90_put_att(ncid, NF90_GLOBAL, 'Version', fileformat_version))
+    call nf90_check(nf90_put_att(ncid, NF90_GLOBAL, 'Version', version))
   end subroutine nc_create
 
 

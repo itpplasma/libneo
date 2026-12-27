@@ -1,6 +1,6 @@
 program test_nctools_nc_get3
     use, intrinsic :: iso_fortran_env, only: dp => real64
-    use nctools_module, only: nc_open, nc_close, nc_get
+    use nctools_module, only: nc_open, nc_close, nc_create, nc_get
     use netcdf
     implicit none
 
@@ -9,6 +9,7 @@ program test_nctools_nc_get3
     real(dp) :: readback(nrho, ntheta, nzeta)
     integer :: i, j, k
     integer :: ncid, dim_r, dim_t, dim_z, varid, ierr
+    character(len=8) :: version
     character(len=*), parameter :: fname = "test_nctools_nc_get3.nc"
 
     do k = 1, nzeta
@@ -59,6 +60,17 @@ program test_nctools_nc_get3
 
     if (maxval(abs(readback - data)) > 0.0_dp) then
         print *, "STOP: nc_get_double_3 readback mismatch in test_nctools_nc_get3"
+        error stop
+    end if
+
+    call nc_create(fname, ncid)
+    call nc_close(ncid)
+    call nc_open(fname, ncid)
+    version = ""
+    ierr = nf90_get_att(ncid, NF90_GLOBAL, "Version", version)
+    call nc_close(ncid)
+    if (ierr /= NF90_NOERR .or. version /= "1.0") then
+        print *, "STOP: nc_create without a version did not write 1.0 but ", version
         error stop
     end if
 
