@@ -24,6 +24,7 @@ WOUT_QA_URL = SIMSOPT + "wout_LandremanPaul2021_QA_reactorScale_lowres_reference
 WOUT_QH_URL = SIMSOPT + "wout_LandremanPaul2021_QH_reactorScale_lowres_reference.nc"
 WOUT_LSP_URL = SIMSOPT + "wout_LandremanSenguptaPlunk_section5p3_reference.nc"
 WOUT_LI383_URL = BOOZ_XFORM + "wout_li383_1.4m.nc"
+WOUT_LI383_LOWRES_URL = SIMSOPT + "wout_li383_low_res_reference.nc"
 WOUT_CIRCULAR_TOKAMAK_URL = BOOZ_XFORM + "wout_circular_tokamak.nc"
 WOUT_UPDOWN_TOKAMAK_URL = BOOZ_XFORM + "wout_up_down_asymmetric_tokamak.nc"
 WOUT_NCSX_URL = STELLOPT + "wout_ncsx_c09r00_fixed.nc"
@@ -34,6 +35,8 @@ PINNED = {
     WOUT_QH_URL: "249c397d67357949b2ab4690145224736d8388f5332f23c67c9cb0bf2aa9931e",
     WOUT_LSP_URL: "a5bc177285779cb11a9dc4c7d95d3392ffc295b44159e47b35f581587596bc98",
     WOUT_LI383_URL: "6508955581628d8a67992d340fe3a82c160c1a183925d8dfb1f955a4dd596a3f",
+    WOUT_LI383_LOWRES_URL:
+        "975b13acbcef2a9ef2c34ec565fc9799ec989e3acf37686e5208d048f960f92f",
     WOUT_CIRCULAR_TOKAMAK_URL:
         "625c5de8e0eb6041b505ffee17e13d3c1b1837488a6c3d1c9b351ca06bc6749a",
     WOUT_UPDOWN_TOKAMAK_URL:

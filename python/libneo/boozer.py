@@ -120,8 +120,8 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
   uv_grid_multiplicator: integer, the function creates a grid in vmec u
     and v coordinates for calculation of the boozer variables. This
     factor determines how many more points should be used compared to
-    the maximum m/n-mode number. For example, a value of 6 would mean,
-    60 points in u and 24 in v direction will be used if 10 and 4 are
+    the maximum m/n-mode number of |B|. For example, a value of 6 would mean,
+    59 points in u and 25 in v direction will be used if 10 and 4 are
     the maximum modes numbers for m and n respectively.
     The default value should work for some cases(?), but might need to
     be increased for others. [Default: 6]
@@ -231,6 +231,7 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
       bsubsmn = np.copy(data['bsubsmnc'].data - 1.0j*data['bsubsmns'].data)
       bsupumn = np.copy(data['bsupumnc'].data - 1.0j*data['bsupumns'].data)
       bsupvmn = np.copy(data['bsupvmnc'].data - 1.0j*data['bsupvmns'].data)
+      bmn = np.copy(data['bmnc'].data - 1.0j*data['bmns'].data)
     except:  # Stellarator-symmetric case
       print('Stellarator-symmetric case')
       rmnl = np.copy(data['rmnc'].data)
@@ -241,11 +242,15 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
       bsubsmn = np.copy(- 1.0j*data['bsubsmns'].data)
       bsupumn = np.copy(data['bsupumnc'].data)
       bsupvmn = np.copy(data['bsupvmnc'].data)
+      bmn = np.copy(data['bmnc'].data)
 
     del data
     f.close()
     # use only modes where all quantities are defined
     condi = (np.abs(m)<empoll) & (np.abs(n)<=entorl)
+    # |B| has more modes than R, Z, lambda, bsubu and bsubv.
+    m_nyq = m
+    n_nyq = n
 
     if low:
       m = mlow
@@ -298,6 +303,7 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
     bsupumn = fourier[:,:,4] - 1.0j*fourier[:,:,6]
     bsupvmn = fourier[:,:,5] - 1.0j*fourier[:,:,7]
     lmn = fourier[:,:,9] - 1j*fourier[:,:,8]
+    bmn = None
     bsubsmn = fourier[:,:,15] - 1.0j*fourier[:,:,12]
     bsubumn = fourier[:,:,10] - 1.0j*fourier[:,:,13]
     bsubvmn = fourier[:,:,11] - 1.0j*fourier[:,:,14]
@@ -328,6 +334,8 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
         m[k] = mk
         n[k] = -nk*enfp
         k = k+1
+    m_nyq = m
+    n_nyq = n
 
     # Adjustments
     iota = np.insert(iota, 0, 0.0)
@@ -368,7 +376,6 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
   # Half to full grid?
   rmnval = []; rsmnval = []
   zmnval = []; zsmnval = []
-  lmnval = []; lsmnval = []
   for km in range(empmnt):
     rpoly = ip.lagrange(sf[ks-nl:ks+nl],rmn[ks-nl:ks+nl,km])
     rspoly = np.polyder(rpoly)
@@ -380,13 +387,10 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
     zmnval.append(np.polyval(zpoly, s[ks]))
     zsmnval.append(np.polyval(zspoly, s[ks]))
 
-    lpoly = ip.lagrange(sf[ks-nl:ks+nl],lmn[ks-nl:ks+nl,km])
-    lspoly = np.polyder(lpoly)
-    lmnval.append(np.polyval(lpoly, s[ks]))
-    lsmnval.append(np.polyval(lspoly, s[ks]))
-
-  rmnval = np.array(rmnval); zmnval = np.array(zmnval); lmnval = np.array(lmnval)
-  rsmnval= np.array(rsmnval);zsmnsval=np.array(zsmnval);lsmnval=np.array(lsmnval)
+  rmnval = np.array(rmnval); zmnval = np.array(zmnval)
+  rsmnval= np.array(rsmnval);zsmnsval=np.array(zsmnval)
+  # VMEC writes lambda on the half grid, unlike R and Z.
+  lmnval = lmn[ks,:]
 
   # Cylindrical coordinates
   def r(u,v): return fourierseries(rmnval,u,v,m,n)
@@ -401,7 +405,6 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
   def lam(u,v): return fourierseries(lmnval,u,v,m,n)
   def dlamdu(u,v): return fourierseries(1j*m*lmnval,u,v,m,n)
   def dlamdv(u,v): return fourierseries(1j*n*lmnval,u,v,m,n)
-  def dlamds(u,v): return fourierseries(lsmnval,u,v,m,n)
 
   def bsupu(u,v,fsi): return fourierseries(bsupumn[fsi,:],u,v,m,n)
   def bsupv(u,v,fsi): return fourierseries(bsupvmn[fsi,:],u,v,m,n)
@@ -412,7 +415,10 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
 
   def bmod2(u,v,fsi): return bsupu(u,v,fsi)*bsubu(u,v,fsi) +\
       bsupv(u,v,fsi)*bsubv(u,v,fsi)
-  def bmod(u,v): return np.sqrt(bmod2(u,v,ks))
+  def bmod(u,v):
+    if bmn is None:
+      return np.sqrt(bmod2(u,v,ks))
+    return fourierseries(bmn[ks,:],u,v,m_nyq,n_nyq)
 
   # Metric tensor
   def G(u,v): return drdu(u,v)*dzds(u,v)-drds(u,v)*dzdu(u,v)
@@ -443,7 +449,7 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
   append_boozer_block_head(outfile, s[ks], iota[ks], bsubvB[ks], bsubuB[ks], pprime, vp[ks], enfp)
 
   def sqrtgB(u,v): return np.abs(dpsitords[ks]*(iota[ks]*bsubuB[ks]+
-                                  bsubvB[ks])/bmod2(u,v,ks))
+                                  bsubvB[ks])/bmod(u,v)**2)
 
 
   def hcheck(u,v): return sqrtgf(u,v)/sqrtgB(u,v) - 1.0
@@ -482,12 +488,12 @@ def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
       nb[k] = nk*enfp
       k = k+1
 
-  nu = uv_grid_multiplicator*np.max(np.abs(m))-1
-  nv = uv_grid_multiplicator*np.max(np.abs(n))+1
+  nu = uv_grid_multiplicator*np.max(np.abs(m_nyq))-1
+  nv = uv_grid_multiplicator*np.max(np.abs(n_nyq))+1
   du = 2.0*pi/nu
   dv = 2.0*pi/nv
-  ug = np.arange(0,2*pi,du)
-  vg = np.arange(0,2*pi,dv)
+  ug = du*np.arange(nu)
+  vg = dv*np.arange(nv)
   [U,V] = np.meshgrid(ug,vg)
   U = U.flatten().T; V = V.flatten().T
   THB = U + dth(U,V)
@@ -1411,6 +1417,7 @@ class BoozerFile:
       bsubsmn = np.copy(data['bsubsmnc'].data - 1.0j*data['bsubsmns'].data)
       bsupumn = np.copy(data['bsupumnc'].data - 1.0j*data['bsupumns'].data)
       bsupvmn = np.copy(data['bsupvmnc'].data - 1.0j*data['bsupvmns'].data)
+      bmn = np.copy(data['bmnc'].data - 1.0j*data['bmns'].data)
     except:  # Stellarator-symmetric case
       print('Stellarator-symmetric case')
       rmnl = np.copy(data['rmnc'].data)
@@ -1421,9 +1428,13 @@ class BoozerFile:
       bsubsmn = np.copy(- 1.0j*data['bsubsmns'].data)
       bsupumn = np.copy(data['bsupumnc'].data)
       bsupvmn = np.copy(data['bsupvmnc'].data)
+      bmn = np.copy(data['bmnc'].data)
 
     # use only modes where all quantities are defined
     condi = (np.abs(m)<empoll) & (np.abs(n)<=entorl)
+    # |B| has more modes than R, Z, lambda, bsubu and bsubv.
+    m_nyq = m
+    n_nyq = n
 
     if low:
       m = mlow
@@ -1472,19 +1483,12 @@ class BoozerFile:
       print('Processing flux surface {}/{}'.format(ind, self.nsurf))
       t = time.time()
 
-      # number of points on each side for Lagrange interpolation
-      nl = 1
-      # Reduce number of points for radial interpolation if near axis or
-      # near outer border.
-      # Note: inner bound increased by one, due to zero at innermost point.
-      # Note: outermost bound decreased by one, to be able to define
-      #   interval symmetric around ind, which requires adding 1 below.
-      #   This is also required for having a non-empty slice for nl = 0.
-      if(ind < 1+1 or ind > ns-1):
-        nl = 0
+      # Three points of the full grid around ind, two next to the axis and
+      # the outer border.
+      near = slice(ind-1, ind+2 if 1 < ind < ns else ind+1)
 
       # Full mesh quantities
-      ppoly  = ip.lagrange(sf[ind-nl:ind+nl+1],pres[ind-nl:ind+nl+1])
+      ppoly  = ip.lagrange(sf[near],pres[near])
       pspoly = np.polyder(ppoly)
       psval  = np.polyval(ppoly,s[ind])
 
@@ -1492,25 +1496,21 @@ class BoozerFile:
       # Half to full grid?
       rmnval = []; rsmnval = []
       zmnval = []; zsmnval = []
-      lmnval = []; lsmnval = []
       for km in range(empmnt):
-        rpoly = ip.lagrange(sf[ind-nl:ind+nl+1],rmn[ind-nl:ind+nl+1,km])
+        rpoly = ip.lagrange(sf[near],rmn[near,km])
         rspoly = np.polyder(rpoly)
         rmnval.append(np.polyval(rpoly, s[ind]))
         rsmnval.append(np.polyval(rspoly, s[ind]))
 
-        zpoly = ip.lagrange(sf[ind-nl:ind+nl+1],zmn[ind-nl:ind+nl+1,km])
+        zpoly = ip.lagrange(sf[near],zmn[near,km])
         zspoly = np.polyder(zpoly)
         zmnval.append(np.polyval(zpoly, s[ind]))
         zsmnval.append(np.polyval(zspoly, s[ind]))
 
-        lpoly = ip.lagrange(sf[ind-nl:ind+nl+1],lmn[ind-nl:ind+nl+1,km])
-        lspoly = np.polyder(lpoly)
-        lmnval.append(np.polyval(lpoly, s[ind]))
-        lsmnval.append(np.polyval(lspoly, s[ind]))
-
-      rmnval = np.array(rmnval); zmnval = np.array(zmnval); lmnval = np.array(lmnval)
-      rsmnval= np.array(rsmnval);zsmnsval=np.array(zsmnval);lsmnval=np.array(lsmnval)
+      rmnval = np.array(rmnval); zmnval = np.array(zmnval)
+      rsmnval= np.array(rsmnval);zsmnsval=np.array(zsmnval)
+      # VMEC writes lambda on the half grid, unlike R and Z.
+      lmnval = lmn[ind,:]
 
       # Cylindrical coordinates
       def r(u,v): return fourierseries(rmnval,u,v,m,n)
@@ -1525,7 +1525,6 @@ class BoozerFile:
       def lam(u,v): return fourierseries(lmnval,u,v,m,n)
       def dlamdu(u,v): return fourierseries(1j*m*lmnval,u,v,m,n)
       def dlamdv(u,v): return fourierseries(1j*n*lmnval,u,v,m,n)
-      def dlamds(u,v): return fourierseries(lsmnval,u,v,m,n)
 
       def bsupu(u,v,fsi): return fourierseries(bsupumn[fsi,:],u,v,m,n)
       def bsupv(u,v,fsi): return fourierseries(bsupvmn[fsi,:],u,v,m,n)
@@ -1534,9 +1533,7 @@ class BoozerFile:
       def bsubu(u,v,fsi): return fourierseries(bsubumn[fsi,:],u,v,m,n)
       def bsubv(u,v,fsi): return fourierseries(bsubvmn[fsi,:],u,v,m,n)
 
-      def bmod2(u,v,fsi): return bsupu(u,v,fsi)*bsubu(u,v,fsi) +\
-          bsupv(u,v,fsi)*bsubv(u,v,fsi)
-      def bmod(u,v): return np.sqrt(bmod2(u,v,ind))
+      def bmod(u,v): return fourierseries(bmn[ind,:],u,v,m_nyq,n_nyq)
 
       # Metric tensor
       def G(u,v): return drdu(u,v)*dzds(u,v)-drds(u,v)*dzdu(u,v)
@@ -1565,7 +1562,7 @@ class BoozerFile:
       self.sqrt_g_00.append(-4.0*pi**2*vp[ind]/enfp)
 
       def sqrtgB(u,v): return np.abs(dpsitords[ind]*(iota[ind]*bsubuB[ind]+
-                                      bsubvB[ind])/bmod2(u,v,ind))
+                                      bsubvB[ind])/bmod(u,v)**2)
 
 
       def hcheck(u,v): return sqrtgf(u,v)/sqrtgB(u,v) - 1.0
@@ -1604,12 +1601,12 @@ class BoozerFile:
           nb[k] = nk*enfp
           k = k+1
 
-      nu = uv_grid_multiplicator*np.max(np.abs(m))-1
-      nv = uv_grid_multiplicator*np.max(np.abs(n))+1
+      nu = uv_grid_multiplicator*np.max(np.abs(m_nyq))-1
+      nv = uv_grid_multiplicator*np.max(np.abs(n_nyq))+1
       du = 2.0*pi/nu
       dv = 2.0*pi/nv
-      ug = np.arange(0,2*pi,du)
-      vg = np.arange(0,2*pi,dv)
+      ug = du*np.arange(nu)
+      vg = dv*np.arange(nv)
       [U,V] = np.meshgrid(ug,vg)
       U = U.flatten().T; V = V.flatten().T
       THB = U + dth(U,V)
