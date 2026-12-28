@@ -91,6 +91,8 @@ converter:
 - NEMEC stores `hphip = (1/(2*pi)) dPhi/ds`, while VMEC `phipf` and `phips`
   store `dPhi/ds`. For AUG-like equilibria where `Phi` decreases from axis to
   edge, `nemec2vmec` writes `-2*pi*hphip`.
+- NEMEC stores lambda on the full radial grid. VMEC files hold it on the half grid,
+  so `nemec2vmec` interpolates it.
 - `signgs` is written as `-1`, matching the negative VMEC Jacobian convention.
 
 ## Coil format converter

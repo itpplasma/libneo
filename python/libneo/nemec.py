@@ -105,8 +105,8 @@ def read_nemec(path: str | Path) -> NemecData:
         bsupvmnc=fourier[:, :, 5],
         bsupumns=fourier[:, :, 6],
         bsupvmns=fourier[:, :, 7],
-        lmns=fourier[:, :, 8],
-        lmnc=fourier[:, :, 9],
+        lmns=_lambda_on_half_grid(fourier[:, :, 8], modes[:, 0]),
+        lmnc=_lambda_on_half_grid(fourier[:, :, 9], modes[:, 0]),
         bsubumnc=fourier[:, :, 10],
         bsubvmnc=fourier[:, :, 11],
         bsubsmns=fourier[:, :, 12],
@@ -193,6 +193,23 @@ def write_vmec_wout(data: NemecData, path: str | Path) -> None:
         _array(ds, "bsupvmnc", ("radius", "mn_mode_nyq"), data.bsupvmnc)
         _array(ds, "bsupumns", ("radius", "mn_mode_nyq"), data.bsupumns)
         _array(ds, "bsupvmns", ("radius", "mn_mode_nyq"), data.bsupvmns)
+
+
+def _lambda_on_half_grid(lam: np.ndarray, xm: np.ndarray) -> np.ndarray:
+    """NEMEC writes lambda on the full grid, a VMEC file has it on the half grid.
+
+    As in wrout.f of VMEC2000, odd m are interpolated divided by sqrt(s).
+    """
+    ns = lam.shape[0]
+    s = np.arange(ns) / (ns - 1)
+    lam = lam.copy()
+    lam[0, xm <= 1] = lam[1, xm <= 1]
+    s[0] = s[1]
+    ratio = np.sqrt((np.arange(1, ns) - 0.5) / (ns - 1) / np.stack([s[:-1], s[1:]]))
+    weight = np.where(xm % 2 == 1, ratio[:, :, None], 1.0)
+    half = np.zeros_like(lam)
+    half[1:] = 0.5 * (weight[0] * lam[:-1] + weight[1] * lam[1:])
+    return half
 
 
 def _mode_numbers(nfp: int, mpol: int, ntor: int) -> np.ndarray:

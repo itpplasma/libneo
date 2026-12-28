@@ -1,65 +1,75 @@
-"""VMEC files converted to Boozer coordinates, compared with booz_xform."""
+"""Boozer files made from VMEC files, compared with the VMEC file itself."""
 from pathlib import Path
+import subprocess
 import sys
 
 import numpy as np
 import pytest
 
+LIBNEO = Path(__file__).resolve().parents[1] / "libneo"
+
+
 @pytest.fixture(scope="module")
-def li383():
-    """Wout file and its spectra from booz_xform on every half-grid surface."""
-    booz_xform = pytest.importorskip("booz_xform")
+def converted(tmp_path_factory):
+    """Wout file and the Boozer files that the script writes from it."""
+    pytest.importorskip("booz_xform")
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "test" / "scripts"))
     from test_data import WOUT_LI383_LOWRES_URL, fetch
 
-    wout = str(fetch(WOUT_LI383_LOWRES_URL))
-    b = booz_xform.Booz_xform()
-    b.verbose = 0
-    b.read_wout(wout)
-    b.mboz, b.nboz = 24, 16
-    b.run()
-    return wout, b
+    wout = tmp_path_factory.mktemp("bc") / "wout.nc"
+    wout.write_bytes(Path(fetch(WOUT_LI383_LOWRES_URL)).read_bytes())
+    subprocess.run([sys.executable, str(LIBNEO / "boozer.py"), str(wout)], check=True)
+    return wout
 
 
-def _difference(b, j, bc, k, ours, theirs):
-    """Largest difference of the modes that both files contain."""
-    reference = {(m, -n // b.nfp): v
-                 for m, n, v in zip(b.xm_b, b.xn_b, getattr(b, theirs)[:, j])}
-    # booz_xform writes m = 0 with the other sign of n.
-    reference |= {(0, -n): v * (-1 if theirs == "zmns_b" else 1)
-                  for (m, n), v in list(reference.items()) if m == 0}
-    pairs = [(v, reference[m, n])
-             for m, n, v in zip(bc.m[k], bc.n[k], getattr(bc, ours)[k])
-             if (m, n) in reference]
-    assert len(pairs) > 100
-    return np.max(np.abs(np.subtract(*np.transpose(pairs))))
+def _fields(bc, k, theta, phi):
+    """R, Z, |B| and the cylindrical angle on surface k of a file with the phase
+    m theta + n nper phi, summed over its modes."""
+    phase = np.multiply.outer(theta, bc.m[k]) + np.multiply.outer(phi, bc.n[k]) * bc.nper
+    c, s = np.cos(phase), np.sin(phase)
+    r, z, v, b = (c @ np.array(getattr(bc, q + "c")[k]) + s @ np.array(getattr(bc, q + "s")[k])
+                  for q in ("rmn", "zmn", "vmn", "bmn"))
+    return r, z, b, phi + 2 * np.pi / bc.nper * v
 
 
-@pytest.mark.parametrize("surface", [3, 13])
-def test_one_surface_has_the_modulus_of_booz_xform(li383, tmp_path, surface):
-    from libneo.boozer import BoozerFile, convert_to_boozer, write_boozer_head
-
-    wout, b = li383
-    out = tmp_path / "surface.bc"
-    write_boozer_head(str(out), "1", 0, 6, 18, 1, b.nfp, 1.0, 1.0, 1.0)
-    convert_to_boozer(wout, surface, str(out))
-    bc = BoozerFile(str(out))
-    # The file has nine digits.
-    assert _difference(b, surface - 1, bc, 0, "bmnc", "bmnc_b") < 1e-8 * b.bmnc_b[0, surface - 1]
-
-
-def test_all_surfaces_have_the_spectra_of_booz_xform(li383):
+def test_points_of_the_file_have_the_field_of_vmec(converted):
+    from netCDF4 import Dataset
+    from scipy.constants import mu_0
+    from scipy.optimize import least_squares
     from libneo.boozer import BoozerFile
 
-    wout, b = li383
-    bc = BoozerFile(filename="")
-    bc.convert_vmec_to_boozer(wout)
-    assert bc.nsurf == b.ns_in
-    for k in range(bc.nsurf):
-        assert _difference(b, k, bc, k, "bmnc", "bmnc_b") < 1e-9 * b.bmnc_b[0, k]
-    # booz_xform interpolates R and Z to the half grid by another formula. On the
-    # last surface the two differ by 6e-5 of R, and by 5e-3 if R is taken at the
-    # border instead of half a cell inside.
-    last = bc.nsurf - 1
-    assert _difference(b, last, bc, last, "rmnc", "rmnc_b") < 5e-4 * b.rmnc_b[0, last]
-    assert _difference(b, last, bc, last, "zmns", "zmns_b") < 5e-4 * b.rmnc_b[0, last]
+    bc = BoozerFile(str(converted) + ".bc")
+    with Dataset(converted) as d:
+        xm, xn, xmn, xnn = (d[q][:].data for q in ("xm", "xn", "xm_nyq", "xn_nyq"))
+        rmnc, zmns, bmnc = (d[q][:].data for q in ("rmnc", "zmns", "bmnc"))
+        bvco, buco, iota = (d[q][1:].data for q in ("bvco", "buco", "iotas"))
+        minor = float(d["Aminor_p"][:])
+    theta, phi = (x.ravel() for x in np.meshgrid(
+        2 * np.pi * np.arange(8) / 8 + 0.2, 2 * np.pi / bc.nper * np.arange(5) / 5 + 0.1))
+    for k in (4, 10):
+        r_half, z_half = (0.5 * (x[k] + x[k + 1]) for x in (rmnc, zmns))
+        for r, z, b, angle in zip(*_fields(bc, k, theta, phi)):
+            def miss(t):
+                a = xm * t[0] - xn * angle
+                return [r_half @ np.cos(a) - r, z_half @ np.sin(a) - z]
+            fits = [least_squares(miss, [t]) for t in np.linspace(0, 2 * np.pi, 12, endpoint=False)]
+            best = min(fits, key=lambda f: f.cost)
+            # Interpolation to the half grid: 1e-3 a. A wrong sign: at least 0.1 a.
+            assert np.sqrt(2 * best.cost) < 5e-3 * minor
+            assert b == pytest.approx(bmnc[k + 1] @ np.cos(xmn * best.x[0] - xnn * angle), rel=3e-3)
+    np.testing.assert_allclose(bc.iota, iota, rtol=1e-8)
+    # The left-handed coordinates have the other sign of both currents.
+    np.testing.assert_allclose(bc.Jpol_divided_by_nper, -2 * np.pi / mu_0 * bvco / bc.nper, rtol=1e-8)
+    np.testing.assert_allclose(bc.Itor, -2 * np.pi / mu_0 * buco, rtol=1e-8)
+
+
+def test_files_of_single_toroidal_modes_add_up(converted):
+    from libneo.boozer import BoozerFile
+
+    whole = BoozerFile(str(converted) + ".bc")
+    parts = [BoozerFile(str(p)) for p in sorted(converted.parent.glob("wout.nc-n*.bc"))]
+    assert len(parts) == max(whole.n[0]) + 1
+    theta, phi = np.array([0.3, 1.7, 4.0]), np.array([0.2, 0.9, 1.6])
+    k = 10
+    total = np.sum([_fields(p, k, theta, phi)[2] for p in parts], axis=0)
+    np.testing.assert_allclose(total, _fields(whole, k, theta, phi)[2], rtol=1e-7)

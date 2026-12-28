@@ -18,7 +18,7 @@ def _mode_order(mpol, ntor):
     return modes
 
 
-def _write_tiny_nemec(path):
+def _write_tiny_nemec(path, lam=None):
     nfp = 2
     nrho = 3
     mpol = 2
@@ -46,6 +46,8 @@ def _write_tiny_nemec(path):
             records[j, k, 13] = -0.5 * base
             records[j, k, 14] = 0.06 * base
             records[j, k, 15] = -0.7 * base
+            if lam is not None:
+                records[j, k, 8:10] = lam(j / (nrho - 1), m)
 
     profiles = np.array(
         [
@@ -107,6 +109,23 @@ def test_read_nemec_mode_order_and_profiles(tmp_path):
     assert parsed.phiedge == pytest.approx(-0.5)
     np.testing.assert_allclose(parsed.phi, np.array([0.0, -0.25, -0.50]))
     np.testing.assert_allclose(parsed.phipf, np.array([-np.pi, -np.pi, -np.pi]))
+
+
+def test_lambda_moves_from_the_full_to_the_half_grid(tmp_path):
+    def lam(s, m):
+        """Regular near the axis: s**(m/2)."""
+        return np.array([0.3, -0.2]) * np.sqrt(s) ** m
+
+    src = tmp_path / "wout.nemec"
+    out = tmp_path / "wout.nc"
+    _write_tiny_nemec(src, lam)
+    write_vmec_wout(read_nemec(src), out)
+
+    with Dataset(out) as ds:
+        lmns, lmnc, xm = (np.array(ds[name][:]) for name in ("lmns", "lmnc", "xm"))
+    s_half = np.array([0.25, 0.75])[:, None]
+    np.testing.assert_allclose(lmns[1:], 0.3 * np.sqrt(s_half) ** xm, rtol=1e-12)
+    np.testing.assert_allclose(lmnc[1:], -0.2 * np.sqrt(s_half) ** xm, rtol=1e-12)
 
 
 def test_write_vmec_wout_preserves_geometry_signs(tmp_path):
