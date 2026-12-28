@@ -12,8 +12,11 @@ Radial staggering convention (matches booz_xform output):
   exactly, with each surface function placed at full-grid index jlist - 1.
 
 Unit conversions:
-  .bc curr_pol/nper [A] -> bvco_b [T*m] = curr_pol/nper * nfp * mu_0 / (2*pi)
-  .bc curr_tor [A]      -> buco_b [T*m] = curr_tor * mu_0 / (2*pi)
+  .bc curr_pol/nper [A] -> bvco_b [T*m] = -o * curr_pol/nper * nfp * mu_0 / (2*pi)
+  .bc curr_tor [A]      -> buco_b [T*m] = -o * curr_tor * mu_0 / (2*pi)
+                        by Ampere's law, o = 1 for left-handed (s, theta, phi), else -1
+  .bc flux [T*m^2]      -> phi_b = o * sign(bvco_b + iota*buco_b) * |flux|, as in
+                        booz_xform. Sources differ in the sign of the flux.
   .bc vmnc/vmns (phase) = -sign*(phib-phi)*nper/(2*pi)
                      -> pmnc_b/pmns_b [rad] = sign * vmnc/vmns * 2*pi/nfp,
                         since booz_xform's p = phi - zeta_B (pmns_b = -nu, zeta_B = phi + nu)
@@ -156,8 +159,10 @@ def write_boozmn(bc, output, source=None, *, explicit_surfaces=False, toroidal_s
 
     # Surface functions, defined on the .bc surfaces (= s_half).
     iota_h = np.array(bc.iota, dtype=float)
-    bvco_h = np.array(bc.Jpol_divided_by_nper, dtype=float) * nfp * MU0 / TWOPI
-    buco_h = np.array(bc.Itor, dtype=float) * MU0 / TWOPI
+    o = boozer.poloidal_orientation(m0, *(np.array(getattr(bc, name)[-1], dtype=float)
+                                          for name in ("rmnc", "rmns", "zmnc", "zmns")))
+    bvco_h = -o * np.array(bc.Jpol_divided_by_nper, dtype=float) * nfp * MU0 / TWOPI
+    buco_h = -o * np.array(bc.Itor, dtype=float) * MU0 / TWOPI
 
     # Full-grid arrays: put the true .bc value at jlist - 1 (where the reader
     # samples it); fill the axis side by spline extrapolation (those entries are
@@ -174,8 +179,8 @@ def write_boozmn(bc, output, source=None, *, explicit_surfaces=False, toroidal_s
     buco_full[idx] = buco_h
     buco_full[0] = 0.0   # zero poloidal current at axis
 
-    # Toroidal flux: bc.flux is the edge value in T*m^2.
-    phi_full = s_full * float(bc.flux)
+    # Toroidal flux at the edge in T*m^2.
+    phi_full = s_full * o * np.sign(bvco_h[-1] + iota_h[-1] * buco_h[-1]) * abs(float(bc.flux))
 
     with netCDF4.Dataset(str(output), "w", format="NETCDF4") as ds:
         # Dimensions

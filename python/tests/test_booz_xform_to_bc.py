@@ -21,7 +21,8 @@ def test_round_trip_reproduces_the_bc_file(tmp_path):
 
     a, b = BoozerFile(str(CIRC_BC)), BoozerFile(str(back))
     assert (b.nsurf, b.nper) == (a.nsurf, a.nper)
-    assert b.flux == pytest.approx(a.flux, rel=1e-6)
+    # The sources differ in the sign of the flux, boozmn has that of B_phi.
+    assert abs(b.flux) == pytest.approx(abs(a.flux), rel=1e-6)
     # circ.bc prints s with six digits, boozmn holds the exact half-grid label.
     np.testing.assert_allclose(b.s, a.s, rtol=5e-5)
     for name in ("iota", "Jpol_divided_by_nper", "Itor"):

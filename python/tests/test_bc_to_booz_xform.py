@@ -420,30 +420,25 @@ def test_axis_inclusive_chartmap_is_single_valued(boozmn_path, tmp_path):
         assert np.max(np.ptp(dataset["Bmod"][:, :, 0], axis=1)) < 1.0e-10
 
 
-def test_chartmap_explicit_covariant_sign_changes_only_covariants(
-    boozmn_path, tmp_path
-):
+def test_chartmap_covariant_sign_corrects_only_inconsistent_files(boozmn_path, tmp_path):
+    """Older boozmn files have currents with the wrong sign relative to the flux."""
+    import netCDF4
     from libneo.booz_xform_to_boozer_chartmap import convert_boozmn_to_chartmap
 
-    positive = tmp_path / "positive.nc"
-    negative = tmp_path / "negative.nc"
-    convert_boozmn_to_chartmap(
-        boozmn_path, positive, nrho=20, ntheta=24, nzeta=2,
-        covariant_sign=1,
-    )
-    convert_boozmn_to_chartmap(
-        boozmn_path, negative, nrho=20, ntheta=24, nzeta=2,
-        covariant_sign=-1,
-    )
-    pos = _read_chartmap(positive)
-    neg = _read_chartmap(negative)
+    old = tmp_path / "old.nc"
+    shutil.copyfile(boozmn_path, old)
+    with netCDF4.Dataset(old, "a") as dataset:
+        for name in ("buco_b", "bvco_b"):
+            dataset[name][:] = -dataset[name][:]
 
-    np.testing.assert_allclose(neg["B_theta"], -pos["B_theta"])
-    np.testing.assert_allclose(neg["B_phi"], -pos["B_phi"])
-    np.testing.assert_allclose(neg["A_phi"], pos["A_phi"])
-    np.testing.assert_allclose(neg["Bmod"], pos["Bmod"])
-    assert neg["torflux"] == pytest.approx(pos["torflux"])
+    def chartmap(source, sign):
+        output = tmp_path / "chartmap.nc"
+        convert_boozmn_to_chartmap(source, output, nrho=20, ntheta=24, nzeta=2, covariant_sign=sign)
+        return _read_chartmap(output)
 
-    import netCDF4
-    with netCDF4.Dataset(negative) as dataset:
-        assert dataset.booz2chartmap_covariant_sign == -1
+    right, corrected = chartmap(boozmn_path, 1), chartmap(old, -1)
+    for name in ("B_theta", "B_phi", "A_phi", "Bmod"):
+        np.testing.assert_allclose(corrected[name], right[name], err_msg=name)
+    for source, sign in ((boozmn_path, -1), (old, 1)):
+        with pytest.raises(ValueError, match="contradict"):
+            chartmap(source, sign)

@@ -20,14 +20,16 @@ def _boozer_float_format(precision, default):
     raise ValueError("precision must be None (historical format) or 16")
   return "24.16e"
 
-def write_boozer_head(filename, version, shot: int, m0b, n0b, nsurf_fmt, nfp, psi_tor_a, aminor, Rmajor, *, precision=None):
+def write_boozer_head(filename, version, shot: int, m0b, n0b, nsurf_fmt, nfp, psi_tor_a, aminor, Rmajor, *, precision=None, toroidal_sign=None):
   import getpass
   float_format = _boozer_float_format(precision, "12.6e")
 
   global_variables_head_line=" m0b   n0b  nsurf  nper    flux [Tm^2]        a [m]          R [m]"
 
   with open(filename, 'w') as outfile:
-    outfile.write("CC Boozer-coordinate data file\n")
+    # NEO-2 skips exactly five lines, so the phase shares the first one.
+    phase = {None: "", 1: ", phase m theta + n nper phi", -1: ", phase m theta - n nper phi"}
+    outfile.write("CC Boozer-coordinate data file" + phase[toroidal_sign] + "\n")
     outfile.write("CC Version: " + version + '\n')
     outfile.write("CC Author: " + getpass.getuser() + '\n')
     outfile.write("CC shot: {:4d}".format(shot) + '\n')
@@ -108,21 +110,50 @@ def _append_boozer_block_stellerator_symmetry(filename, mb, nb, rmnc, zmns, vmns
       f.write('\n')
 
 
-def toroidal_sign(bc):
-  """Sign s of the toroidal convention of a BoozerFile, which the file does not state.
+def stated_toroidal_sign(comments):
+  """Toroidal sign that the comments of a Boozer file state, or None."""
+  text = ' '.join(comments)
+  signs = {sign for name, sign in (('Strumberger', 1), ('phase m theta + n nper phi', 1),
+                                   ('Geiger', -1), ('phase m theta - n nper phi', -1)) if name in text}
+  return signs.pop() if len(signs) == 1 else None
+
+
+def poloidal_orientation(m, rmnc, rmns, zmnc, zmns):
+  """+1 if theta turns from +R to +Z at phi_B = 0, else -1.
+
+  (s, theta, phi) is left-handed for +1 and right-handed for -1.
+  """
+  import numpy as np
+
+  m = np.asarray(m)
+  theta = 2*np.pi*np.arange(2*np.abs(m).max() + 1)/(2*np.abs(m).max() + 1)
+  c, s = np.cos(np.multiply.outer(theta, m)), np.sin(np.multiply.outer(theta, m))
+  return 1 if np.sum((c @ rmnc + s @ rmns)*(c @ (m*zmns) - s @ (m*zmnc))) > 0 else -1
+
+
+def toroidal_sign(bc, default=None):
+  """Sign s of the toroidal convention of a BoozerFile.
 
   s = +1: phase m theta + n nper phi_B, phi = phi_B + 2 pi/nper v (Strumberger)
   s = -1: phase m theta - n nper phi_B, phi = phi_B - 2 pi/nper v (Geiger)
 
   Boozer coordinates have |B| |e_phi + iota e_theta| = const on a surface.
   With the wrong s the file describes the mirror image, where this holds
-  only for -iota. The sign with the smaller variation is returned.
+  only for -iota. The sign with the smaller variation is returned, unless the
+  comments name the source or the phase. A file without geometry has the sign
+  default, or -1 with a warning.
   """
+  import warnings
   import numpy as np
 
   axis = [r for m, n, r in zip(bc.m[0], bc.n[0], bc.rmnc[0]) if m == 0 and n == 0]
+  stated = getattr(bc, 'stated_sign', None)
   if not axis or axis[0] <= 0:
-    raise ValueError('The Boozer file has no equilibrium geometry to find its toroidal sign')
+    if stated is None and default is None:
+      warnings.warn('The Boozer file does not name its toroidal convention and has no equilibrium '
+                    'geometry to find it. Phase m theta - n nper phi (J. Geiger) is assumed.')
+      default = -1
+    return default if stated is None else stated
 
   variation = {}
   for sign in (1, -1):
@@ -146,7 +177,11 @@ def toroidal_sign(bc):
       dphi = 1.0 + sign*2*np.pi/bc.nper*value_and_derivative('vmn')[1]
       x = value_and_derivative('bmn')[0]*np.sqrt(dr**2 + dz**2 + (r*dphi)**2)
       variation[sign] += np.std(x)/np.mean(x)
-  return min((-1, 1), key=variation.get)
+  if stated is None:
+    return min((-1, 1), key=variation.get)
+  if variation[-stated] < 0.5*variation[stated]:
+    raise ValueError('The geometry of the Boozer file contradicts the toroidal convention in its comments')
+  return stated
 
 
 class BoozerFile:
@@ -169,6 +204,9 @@ class BoozerFile:
   file_versions_to_read = {'Strumberger': 0, 'other': 1}
 
   file_version = file_versions_to_read['other']
+
+  # Toroidal sign from the comments, None if they do not state it.
+  stated_sign = None
 
   def initialize(self):
     self.comments = []
@@ -233,6 +271,7 @@ class BoozerFile:
             break
 
     self.check_which_file_version()
+    self.stated_sign = stated_toroidal_sign(self.comments)
 
     blocklines = []
 
@@ -377,7 +416,7 @@ class BoozerFile:
 
   def write(self, filename: str, *, precision=None):
     write_boozer_head(filename, '', 0, self.m0b, self.n0b, self.nsurf,
-      self.nper, self.flux, self.a, self.R, precision=precision)
+      self.nper, self.flux, self.a, self.R, precision=precision, toroidal_sign=self.stated_sign)
 
     for i in range(self.nsurf):
       _append_boozer_block_head(filename, self.s[i], self.iota[i],
@@ -584,10 +623,11 @@ class BoozerFile:
 
     radii = []
 
+    sign = toroidal_sign(self)
     for k in range(self.nsurf):
 
-      R = sum(rr * math.cos(m*poloidal_angle - self.nper*n*phi) + rc * math.sin(m*poloidal_angle - self.nper*n*phi) for rr, rc, m, n in zip(self.rmnc[k], self.rmns[k], self.m[k], self.n[k]))
-      Z = sum(zr * math.cos(m*poloidal_angle - self.nper*n*phi) + zc * math.sin(m*poloidal_angle - self.nper*n*phi) for zr, zc, m, n in zip(self.zmnc[k], self.zmns[k], self.m[k], self.n[k]))
+      R = sum(rr * math.cos(m*poloidal_angle + sign*self.nper*n*phi) + rc * math.sin(m*poloidal_angle + sign*self.nper*n*phi) for rr, rc, m, n in zip(self.rmnc[k], self.rmns[k], self.m[k], self.n[k]))
+      Z = sum(zr * math.cos(m*poloidal_angle + sign*self.nper*n*phi) + zc * math.sin(m*poloidal_angle + sign*self.nper*n*phi) for zr, zc, m, n in zip(self.zmnc[k], self.zmns[k], self.m[k], self.n[k]))
 
       radii.append( math.sqrt((R - raxis)**2 + (Z - zaxis)**2) )
 
@@ -772,9 +812,10 @@ class BoozerFile:
 
     htheta = 2.0*pi/float(np)
     theta = [htheta*x for x in range(0,np)]
+    sign = toroidal_sign(self)
     for i in range(np):
-      R[i] = sum(rr * cos(m*theta[i] - self.nper*n*phi) + rc * sin(m*theta[i] - self.nper*n*phi) for rr, rc, m, n in zip(self.rmnc[ind], self.rmns[ind], self.m[ind], self.n[ind]))
-      Z[i] = sum(zr * cos(m*theta[i] - self.nper*n*phi) + zc * sin(m*theta[i] - self.nper*n*phi) for zr, zc, m, n in zip(self.zmnc[ind], self.zmns[ind], self.m[ind], self.n[ind]))
+      R[i] = sum(rr * cos(m*theta[i] + sign*self.nper*n*phi) + rc * sin(m*theta[i] + sign*self.nper*n*phi) for rr, rc, m, n in zip(self.rmnc[ind], self.rmns[ind], self.m[ind], self.n[ind]))
+      Z[i] = sum(zr * cos(m*theta[i] + sign*self.nper*n*phi) + zc * sin(m*theta[i] + sign*self.nper*n*phi) for zr, zc, m, n in zip(self.zmnc[ind], self.zmns[ind], self.m[ind], self.n[ind]))
 
     return [R, Z]
 
@@ -804,8 +845,9 @@ class BoozerFile:
 
     htheta = 2.0*pi/float(np)
     theta = [htheta*x for x in range(0,np)]
+    sign = toroidal_sign(self)
     for i in range(np):
-      B[i] = sum(br * cos(m*theta[i] - self.nper*n*phi) + bc * sin(m*theta[i] - self.nper*n*phi) for br, bc, m, n in zip(self.bmnc[ind], self.bmns[ind], self.m[ind], self.n[ind]))
+      B[i] = sum(br * cos(m*theta[i] + sign*self.nper*n*phi) + bc * sin(m*theta[i] + sign*self.nper*n*phi) for br, bc, m, n in zip(self.bmnc[ind], self.bmns[ind], self.m[ind], self.n[ind]))
 
     return B
 
@@ -885,6 +927,7 @@ class BoozerFile:
     b.nboz = 4*ntor if nboz is None else nboz
     b.run()
 
+    self.stated_sign = 1
     self.nper = int(b.nfp)
     self.nsurf = len(b.s_b)
     self.m0b, self.n0b = int(b.mboz) - 1, int(b.nboz)
@@ -976,6 +1019,7 @@ class BoozerFile:
 
       # Set values
       perturbation_files[-1].comments = self.comments
+      perturbation_files[-1].stated_sign = self.stated_sign
       if n_pert > 0:
         perturbation_files[-1].m0b = 2*self.m0b
       else:
