@@ -11,6 +11,9 @@ Inverse of bc_to_booz_xform, with the same conventions:
   n                  = ixn_b/nfp
   flux [T m^2]       = phi_b at the edge
 
+The phase is m theta - n nper phi. NEO-2 with inp_swi = 9 reads the other one,
+which BoozerFile.convert_vmec_to_boozer writes.
+
 boozmn holds no pressure, so pprime is written as zero. sqrt g(0,0) is
 (dV/ds)/nper = 4 pi^2 |psi' (G + iota I)| <B^-2>/nper with psi' = flux/(2 pi),
 the Boozer Jacobian averaged over one field period, written positive.

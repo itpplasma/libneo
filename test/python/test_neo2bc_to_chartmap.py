@@ -139,8 +139,9 @@ def test_full_geometry_scales_every_perturbation_coefficient(manufactured_bc):
     np.testing.assert_allclose(combined.rmns[1][2:], [-0.0015, 0.0045])
     np.testing.assert_allclose(combined.zmnc[1][2:], [0.002, -0.005])
     np.testing.assert_allclose(combined.zmns[1][2:], [-0.0025, 0.0055])
-    np.testing.assert_allclose(combined.vmnc[1][2:], [0.0003, -0.0006])
-    np.testing.assert_allclose(combined.vmns[1][2:], [-0.00035, 0.00065])
+    # NEO-2 reads phi = phi_B + 2 pi/nper v, the chartmap phi = phi_B - 2 pi/nper v.
+    np.testing.assert_allclose(combined.vmnc[1][2:], [-0.0003, 0.0006])
+    np.testing.assert_allclose(combined.vmns[1][2:], [0.00035, -0.00065])
 
 
 def test_converter_writes_units_sign_and_hash_provenance(
@@ -355,3 +356,18 @@ def test_converter_retains_perturbation_knots_on_distinct_grids(tmp_path):
         sin = CubicSpline(source.s, np.asarray(source.bmns), axis=0)(s)
         expected = 2 + .1*np.cos(theta) + cos@np.cos(phase) + sin@np.sin(phase)
         np.testing.assert_allclose(ds["Bmod"][1, 2, interior]/1e4, expected, atol=2e-10)
+
+
+@pytest.mark.parametrize("name, factor", [
+    ("test/resources/input_boozer_file.dat", -1.0),  # E. Strumberger: phi = phi_B + v
+    ("python/tests/circ.bc", 1.0),  # J. Geiger: phi = phi_B - v
+])
+def test_angle_spectrum_of_axisymmetric_files_has_the_chartmap_sign(name, factor):
+    from libneo.boozer import BoozerFile
+    from libneo.neo2bc_to_chartmap import combine_neo2_boozer_files
+
+    path = str(Path(__file__).resolve().parents[2] / name)
+    source, combined = BoozerFile(path), combine_neo2_boozer_files(path)
+    for part in ("vmnc", "vmns"):
+        np.testing.assert_allclose(getattr(combined, part), factor * np.array(getattr(source, part)))
+    assert np.max(np.abs(source.vmns)) > 0

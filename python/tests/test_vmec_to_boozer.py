@@ -73,3 +73,57 @@ def test_files_of_single_toroidal_modes_add_up(converted):
     k = 10
     total = np.sum([_fields(p, k, theta, phi)[2] for p in parts], axis=0)
     np.testing.assert_allclose(total, _fields(whole, k, theta, phi)[2], rtol=1e-7)
+
+
+def test_boozmn_of_the_file_is_that_of_booz_xform(converted, tmp_path):
+    """The .bc file has the phase m theta + n nper phi, boozmn has the other one."""
+    import booz_xform
+    from netCDF4 import Dataset
+    from libneo.bc_to_booz_xform import convert_bc_to_boozmn
+
+    convert_bc_to_boozmn(str(converted) + ".bc", tmp_path / "from_bc.nc")
+    with Dataset(converted) as d:
+        mpol, ntor = int(d["mpol"][:]), int(d["ntor"][:])
+    b = booz_xform.Booz_xform()
+    b.verbose = 0
+    b.read_wout(str(converted), True)
+    b.mboz, b.nboz = 4 * mpol, 4 * ntor
+    b.run()
+    b.write_boozmn(str(tmp_path / "direct.nc"))
+
+    theta, zeta = np.array([0.3, 1.7, 4.0, 5.1]), np.array([0.2, 0.5, 0.9, 1.6])
+    with Dataset(tmp_path / "from_bc.nc") as f, Dataset(tmp_path / "direct.nc") as g:
+        for name, wave in (("bmnc_b", np.cos), ("rmnc_b", np.cos), ("zmns_b", np.sin), ("pmns_b", np.sin)):
+            values = [d[name][:].data @ wave(np.multiply.outer(d["ixm_b"][:].data, theta)
+                                        - np.multiply.outer(d["ixn_b"][:].data, zeta)) for d in (f, g)]
+            np.testing.assert_allclose(*values, atol=1e-7 * np.abs(values[1]).max(), err_msg=name)
+
+
+def test_toroidal_sign_follows_from_the_geometry(converted, tmp_path):
+    import booz_xform
+    from libneo.booz_xform_to_bc import convert_boozmn_to_bc
+    from libneo.boozer import BoozerFile, toroidal_sign
+
+    b = booz_xform.Booz_xform()
+    b.verbose = 0
+    b.read_wout(str(converted), True)
+    b.mboz, b.nboz = 20, 12
+    b.run()
+    b.write_boozmn(str(tmp_path / "boozmn.nc"))
+    convert_boozmn_to_bc(tmp_path / "boozmn.nc", tmp_path / "minus.bc")
+
+    root = Path(__file__).resolve().parents[2]
+    signs = {
+        str(converted) + ".bc": 1,
+        tmp_path / "minus.bc": -1,
+        root / "test/resources/input_boozer_file.dat": 1,  # E. Strumberger
+        root / "python/tests/circ.bc": -1,  # J. Geiger
+    }
+    assert {f: toroidal_sign(BoozerFile(str(f))) for f in signs} == signs
+
+
+def test_toroidal_sign_needs_the_axisymmetric_geometry(converted):
+    from libneo.boozer import BoozerFile, toroidal_sign
+
+    with pytest.raises(ValueError, match="no equilibrium geometry"):
+        toroidal_sign(BoozerFile(str(converted) + "-n1.bc"))

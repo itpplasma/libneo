@@ -14,9 +14,11 @@ Radial staggering convention (matches booz_xform output):
 Unit conversions:
   .bc curr_pol/nper [A] -> bvco_b [T*m] = curr_pol/nper * nfp * mu_0 / (2*pi)
   .bc curr_tor [A]      -> buco_b [T*m] = curr_tor * mu_0 / (2*pi)
-  .bc vmnc/vmns (phase) = (phib-phi)*nper/(2*pi)
-                     -> pmnc_b/pmns_b [rad] = -vmnc/vmns * 2*pi/nfp,
+  .bc vmnc/vmns (phase) = -sign*(phib-phi)*nper/(2*pi)
+                     -> pmnc_b/pmns_b [rad] = sign * vmnc/vmns * 2*pi/nfp,
                         since booz_xform's p = phi - zeta_B (pmns_b = -nu, zeta_B = phi + nu)
+  .bc phase m*theta + sign*n*nper*phib -> n = -sign*n in m*theta - n*nfp*zeta
+  sign is that of boozer.toroidal_sign, unless the caller gives it.
   .bc bmnc [T]          -> bmnc_b [T]  (no conversion needed)
   .bc rmnc, zmns [m]    -> rmnc_b, zmns_b [m] (no conversion needed)
 """
@@ -32,14 +34,14 @@ MU0 = 4.0e-7 * np.pi  # T*m/A
 TWOPI = 2.0 * np.pi
 
 
-def _bc_to_mode_arrays(bc):
+def _bc_to_mode_arrays(bc, sign):
     """Return flat (ixm, ixn) and (nsurf, nmn) coefficient arrays from BoozerFile.
 
     Mode ordering: all modes from the first surface (assumed identical across
     all surfaces). For axisymmetric equilibria (n0b=0) only n=0 modes appear.
     """
     m0 = np.array(bc.m[0], dtype=int)
-    n0 = np.array(bc.n[0], dtype=int)
+    n0 = -sign * np.array(bc.n[0], dtype=int)
     nmn = len(m0)
     nsurf = bc.nsurf
 
@@ -56,13 +58,12 @@ def _bc_to_mode_arrays(bc):
     for k in range(nsurf):
         rmnc[k] = np.array(bc.rmnc[k], dtype=float)
         zmns[k] = np.array(bc.zmns[k], dtype=float)
-        # vmns in .bc = (phib-phi)*nfp/(2*pi); pmns_b = phi-phib in radians
-        pmns[k] = -np.array(bc.vmns[k], dtype=float) * TWOPI / bc.nper
+        pmns[k] = sign * np.array(bc.vmns[k], dtype=float) * TWOPI / bc.nper
         bmnc[k] = np.array(bc.bmnc[k], dtype=float)
 
         r_s = np.array(bc.rmns[k], dtype=float)
         z_c = np.array(bc.zmnc[k], dtype=float)
-        p_c = -np.array(bc.vmnc[k], dtype=float) * TWOPI / bc.nper
+        p_c = sign * np.array(bc.vmnc[k], dtype=float) * TWOPI / bc.nper
         b_s = np.array(bc.bmns[k], dtype=float)
         pmnc[k] = p_c
         if (np.any(r_s != 0.0) or np.any(z_c != 0.0)
@@ -78,10 +79,18 @@ def _bc_to_mode_arrays(bc):
             zmnc[k] = np.array(bc.zmnc[k], dtype=float)
             bmns[k] = np.array(bc.bmns[k], dtype=float)
 
+    if sign == 1:
+        # booz_xform keeps n >= 0 for m = 0, where the new sign gave n <= 0.
+        flip = (m0 == 0) & (n0 < 0)
+        n0[flip] *= -1
+        for sine in (zmns, pmns, rmns, bmns):
+            if sine is not None:
+                sine[:, flip] *= -1
+
     return m0, n0, rmnc, zmns, pmns, bmnc, rmns, zmnc, pmnc, bmns, lasym
 
 
-def write_boozmn(bc, output, source=None, *, explicit_surfaces=False):
+def write_boozmn(bc, output, source=None, *, explicit_surfaces=False, toroidal_sign=None):
     """Write a boozmn NetCDF from a BoozerFile object.
 
     ``explicit_surfaces`` permits a libneo-only interchange extension for
@@ -95,8 +104,11 @@ def write_boozmn(bc, output, source=None, *, explicit_surfaces=False):
         Destination NetCDF path.
     source : path-like, optional
         Original .bc path recorded in the bc2boozmn_source provenance attribute.
+    toroidal_sign : 1 or -1, optional
+        Toroidal convention of ``bc``. [found from its geometry]
     """
     import netCDF4
+    from libneo import boozer
 
     nsurf = bc.nsurf
     nfp = bc.nper
@@ -137,7 +149,7 @@ def write_boozmn(bc, output, source=None, *, explicit_surfaces=False):
 
     # Build mode arrays from .bc.
     m0, n0, rmnc_h, zmns_h, pmns_h, bmnc_h, rmns_h, zmnc_h, pmnc_h, bmns_h, lasym = (
-        _bc_to_mode_arrays(bc)
+        _bc_to_mode_arrays(bc, boozer.toroidal_sign(bc) if toroidal_sign is None else toroidal_sign)
     )
     ixm = m0.astype(np.int32)
     ixn = (n0 * nfp).astype(np.int32)  # booz_xform stores n*nfp in ixn_b

@@ -108,6 +108,47 @@ def _append_boozer_block_stellerator_symmetry(filename, mb, nb, rmnc, zmns, vmns
       f.write('\n')
 
 
+def toroidal_sign(bc):
+  """Sign s of the toroidal convention of a BoozerFile, which the file does not state.
+
+  s = +1: phase m theta + n nper phi_B, phi = phi_B + 2 pi/nper v (Strumberger)
+  s = -1: phase m theta - n nper phi_B, phi = phi_B - 2 pi/nper v (Geiger)
+
+  Boozer coordinates have |B| |e_phi + iota e_theta| = const on a surface.
+  With the wrong s the file describes the mirror image, where this holds
+  only for -iota. The sign with the smaller variation is returned.
+  """
+  import numpy as np
+
+  axis = [r for m, n, r in zip(bc.m[0], bc.n[0], bc.rmnc[0]) if m == 0 and n == 0]
+  if not axis or axis[0] <= 0:
+    raise ValueError('The Boozer file has no equilibrium geometry to find its toroidal sign')
+
+  variation = {}
+  for sign in (1, -1):
+    variation[sign] = 0.0
+    for k in {0, bc.nsurf//2, bc.nsurf - 1}:
+      m, n = np.array(bc.m[k]), sign*bc.nper*np.array(bc.n[k])
+      nt = max(2*np.abs(m).max(), 16) + 1
+      nz = 2*np.abs(bc.n[k]).max() + 1
+      theta, phi = np.meshgrid(2*np.pi*np.arange(nt)/nt, 2*np.pi/bc.nper*np.arange(nz)/nz)
+      phase = np.multiply.outer(theta.ravel(), m) + np.multiply.outer(phi.ravel(), n)
+      c, s = np.cos(phase), np.sin(phase)
+
+      def value_and_derivative(name):
+        """Value and derivative along the field line, d/dphi + iota d/dtheta."""
+        fc, fs = (np.array(getattr(bc, name + part)[k]) for part in 'cs')
+        along = n + bc.iota[k]*m
+        return c @ fc + s @ fs, c @ (along*fs) - s @ (along*fc)
+
+      r, dr = value_and_derivative('rmn')
+      dz = value_and_derivative('zmn')[1]
+      dphi = 1.0 + sign*2*np.pi/bc.nper*value_and_derivative('vmn')[1]
+      x = value_and_derivative('bmn')[0]*np.sqrt(dr**2 + dz**2 + (r*dphi)**2)
+      variation[sign] += np.std(x)/np.mean(x)
+  return min((-1, 1), key=variation.get)
+
+
 class BoozerFile:
   """Storing the information in a boozer file.
 
