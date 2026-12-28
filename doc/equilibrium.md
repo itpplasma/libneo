@@ -98,12 +98,15 @@ the first file were solved with VMEC++. The runs of a row start the same alphas:
 
 | Equilibrium | Modes m < | Radial current | Flux | Boozer | Flux, solved lambda | Boozer, solved lambda |
 |---|---|---|---|---|---|---|
-| Landreman-Paul QA, published | 5 | 3.6 % | 151 | 152 | 112 | 111 |
-| with more modes | 8 | 0.3 % | 113 | 113 | | |
+| Landreman-Paul QA, published | 5 | 3.4 % | 151 | 152 | 112 | 111 |
+| with more modes | 8 | 0.4 % | 113 | 113 | | |
 | with more modes | 11 | 0.3 % | 114 | 114 | | |
 | QA, beta = 0.5 %, with the published modes | 5 | 2.7 % | 243 | 263 | 193 | 195 |
 | with more modes | 8 | 0.5 % | 198 | 198 | | |
 | with more modes | 11 | 0.3 % | 205 | 205 | | |
+
+The radial current of the first three rows is the average over the volume. The rows with beta = 0.5 %
+and the 1 % limit of the table before use the average over the angles, which gives 3.6 % in the first row.
 
 ## Equilibria in memory
 
