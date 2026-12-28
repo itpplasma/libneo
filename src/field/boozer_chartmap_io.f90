@@ -22,9 +22,10 @@ module boozer_chartmap_io
 
 contains
 
-    subroutine read_boozer_chartmap(filename, d)
+    subroutine read_boozer_chartmap(filename, d, with_geometry)
         character(len=*), intent(in) :: filename
         type(boozer_chartmap_data_t), intent(out) :: d
+        logical, intent(in), optional :: with_geometry !< also read x, y, z
 
         integer :: ncid, status, dimid, varid, attribute_type, attribute_length
         integer :: n_rho, n_theta_geom, n_phi_geom
@@ -103,6 +104,9 @@ contains
         ! is ignored.
         call derive_radii(ncid, n_rho, n_theta_geom, n_phi_geom, &
             d%rmajor, d%aminor)
+        if (present(with_geometry)) then
+            if (with_geometry) call read_geometry(ncid, n_rho, n_theta_geom, n_phi_geom, d)
+        end if
 
         ! 1D profiles. A_phi has its own abscissa; B_theta/B_phi remain on rho.
         call read_aphi_profile(ncid, d)
@@ -132,6 +136,23 @@ contains
 
         call check(nf90_close(ncid), "close")
     end subroutine read_boozer_chartmap
+
+    !> derive_radii has checked the dimensions of x, y and z.
+    subroutine read_geometry(ncid, n_rho, n_theta, n_phi, d)
+        integer, intent(in) :: ncid, n_rho, n_theta, n_phi
+        type(boozer_chartmap_data_t), intent(inout) :: d
+
+        integer :: varid
+
+        allocate (d%x(n_rho, n_theta, n_phi))
+        allocate (d%y, d%z, mold=d%x)
+        call check(nf90_inq_varid(ncid, "x", varid), "inq_var x")
+        call check(nf90_get_var(ncid, varid, d%x), "get x")
+        call check(nf90_inq_varid(ncid, "y", varid), "inq_var y")
+        call check(nf90_get_var(ncid, varid, d%y), "get y")
+        call check(nf90_inq_varid(ncid, "z", varid), "inq_var z")
+        call check(nf90_get_var(ncid, varid, d%z), "get z")
+    end subroutine read_geometry
 
     subroutine derive_radii(ncid, n_rho, n_theta_geom, n_phi_geom, rmajor, aminor)
         integer, intent(in) :: ncid, n_rho, n_theta_geom, n_phi_geom

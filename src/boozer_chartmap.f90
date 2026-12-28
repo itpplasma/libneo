@@ -23,12 +23,15 @@ contains
 
     subroutine load_boozer_from_chartmap(filename)
         !> Parse an extended chartmap NetCDF file and build the module-level
-        !> Boozer batch splines from it.
+        !> Boozer batch splines from it. With use_B_r set, the radial covariant
+        !> field comes from the geometry in the file.
+        use boozer_coordinates_mod, only: use_B_r
+
         character(len=*), intent(in) :: filename
 
         type(boozer_chartmap_data_t) :: d
 
-        call read_boozer_chartmap(filename, d)
+        call read_boozer_chartmap(filename, d, with_geometry=use_B_r)
         call build_boozer_from_chartmap(d, chartmap_radial_spline_order, &
             chartmap_angular_spline_order)
         print *, 'Loaded Boozer splines from chartmap: ', trim(filename)

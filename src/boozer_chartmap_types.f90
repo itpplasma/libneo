@@ -31,5 +31,7 @@ module boozer_chartmap_types
         real(dp), allocatable :: B_theta(:)
         real(dp), allocatable :: B_phi(:)
         real(dp), allocatable :: Bmod(:, :, :) !< (n_rho, n_theta, n_phi)
+        !> Geometry in cm on the endpoint-excluded grid of the file, only if asked for.
+        real(dp), allocatable :: x(:, :, :), y(:, :, :), z(:, :, :)
     end type boozer_chartmap_data_t
 end module boozer_chartmap_types
