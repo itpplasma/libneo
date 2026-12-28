@@ -44,19 +44,19 @@ def interpol(solution):
     
     # 2D plot (pphi, mu, w_bounce)
     plt.ticklabel_format(style='sci', scilimits=(0,0))
-    plt.title('Radial Basis Functions lin for $\omega_b$')
+    plt.title(r'Radial Basis Functions lin for $\omega_b$')
     plt.pcolor(Yi,Zi,W_rbf_lin,cmap=cm.jet)
     plt.xlabel('H')
-    plt.ylabel('$\mu$')
+    plt.ylabel(r'$\mu$')
     plt.colorbar()
     plt.show()
     
     # 3D plot (pphi,mu,w_bounce)
     fig = plt.figure()
     ax = Axes3D(fig)
-    ax.set_xlabel('$p_\phi$')
-    ax.set_ylabel('$\mu$')
-    ax.set_zlabel('$\omega_b$')
+    ax.set_xlabel(r'$p_\phi$')
+    ax.set_ylabel(r'$\mu$')
+    ax.set_zlabel(r'$\omega_b$')
     ax.ticklabel_format(style='sci', scilimits=(0,0))
     if len(idx_pas) != 0:
         ax.scatter(x[idx_pas], z[idx_pas], w[idx_pas], marker='.', label='Passing Orbits')
@@ -80,7 +80,7 @@ def interpol(solution):
         if len(idx_pas) != 0:
             img21 = ax.scatter(axs[1][idx_pas], z[idx_pas], c=w[idx_pas], marker='.', cmap='Reds', label='Passing Orbits')
             cbar21 = fig.colorbar(img21)
-            cbar21.set_label('Bounce Frequency $\omega_b$ / Hz')
+            cbar21.set_label(r'Bounce Frequency $\omega_b$ / Hz')
         if len(idx_ban) != 0:
             ax.scatter(axs[1][idx_ban], z[idx_ban], c=w[idx_ban], marker='v', cmap='Reds', label='Banana Orbits')
         if len(idx_kid) != 0:
@@ -93,9 +93,9 @@ def interpol(solution):
             ax.scatter(axs[1][idx_ic], z[idx_ic], c=w[idx_ic], marker='D', cmap='Reds', label='Inner-Circulating Orbits')
         plt.xlim([min(axs[1]) - (max(axs[1])-min(axs[1]))*0.1, max(axs[1]) + (max(axs[1])-min(axs[1]))*0.1])
         plt.ylim([min(z) - (max(z)-min(z))*0.1, max(z) + (max(z)-min(z))*0.1])
-        if axs[0] == 0: plt.xlabel('$p_\phi$')
+        if axs[0] == 0: plt.xlabel(r'$p_\phi$')
         else: plt.xlabel('H')
-        plt.ylabel('$\mu$')
+        plt.ylabel(r'$\mu$')
         ax.legend()
         plt.show()
      
@@ -113,10 +113,10 @@ def interpol(solution):
             plt.plot(axs[1][idx_oc], w[idx_oc], 'rx', label='Outer-Circulating Orbits')
         if len(idx_ic) != 0:
             plt.plot(axs[1][idx_ic], w[idx_ic], 'rD', label='Inner-Circulating Orbits')
-        plt.ylabel('$\omega_b$ / Hz')
-        if axs[0] == 0: plt.xlabel('$p_{\phi}$')
+        plt.ylabel(r'$\omega_b$ / Hz')
+        if axs[0] == 0: plt.xlabel(r'$p_{\phi}$')
         elif axs[0] == 1: plt.xlabel('H')
-        elif axs[0] == 2: plt.xlabel('$\mu$')
+        elif axs[0] == 2: plt.xlabel(r'$\mu$')
         plt.legend()
         fig.show()
         
@@ -157,8 +157,8 @@ def suppvec(solution):
     
     plot_contours(ax, clf, xx, yy, cmap=plt.cm.coolwarm, alpha=0.8)
     ax.scatter(X0,X1,c=y,cmap=plt.cm.coolwarm,s=20,edgecolors='k')
-    ax.set_xlabel('$\omega_b$')
-    ax.set_ylabel('$p_\phi$')
+    ax.set_xlabel(r'$\omega_b$')
+    ax.set_ylabel(r'$p_\phi$')
     ax.legend()
     plt.show()
     
@@ -195,7 +195,7 @@ def suppvec2(solution):
                         alpha=0.8, c=colors[idx],
                         marker=markers[idx], label=labels[idx])
             plt.xlabel('$\\bar{r}$ / cm')
-            plt.ylabel('$\lambda_0 = \mu B_0 / H$')
+            plt.ylabel(r'$\lambda_0 = \mu B_0 / H$')
             plt.legend()
             plt.title('Regions for different orbit types (v = $9.8e5$ m/s)')
     

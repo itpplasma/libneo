@@ -720,7 +720,7 @@ class BoozerFile:
     return island_width
 
   def get_rho_poloidal(self):
-    """Calculate and return rho poloidal, by integrating q(s).
+    r"""Calculate and return rho poloidal, by integrating q(s).
 
     \todo Find a better way to set the point closest to the axis?
 
