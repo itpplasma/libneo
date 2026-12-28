@@ -79,7 +79,8 @@ square of delta B relative to B and the drift by the radial current that is left
   example to compare with other codes. `lambda_solved` tells what the last opening gave.
 - Files below 1 %, DESC and GVEC files and equilibria in memory are never changed. Derivatives
   belong to the state they were given.
-- The Python transform in `libneo/boozer.py` reads the tables of the file and is not changed.
+- The Python conversion in `libneo/boozer.py` uses booz_xform, which reads the tables of the
+  file, so its field keeps the radial current.
 - The splines keep the grid of the modes of the file, since the additional amplitudes are
   small. Twice as many nodes change none of the losses below by more than one.
 

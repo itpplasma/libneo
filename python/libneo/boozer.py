@@ -108,490 +108,6 @@ def _append_boozer_block_stellerator_symmetry(filename, mb, nb, rmnc, zmns, vmns
       f.write('\n')
 
 
-def convert_to_boozer(infile, ks, outfile, uv_grid_multiplicator: int = 6):
-  """
-  input:
-  ------
-  infile: string, name(+path) of the input file (including extension).
-  ks: integer, number of the flux surface to handle. Must be in the range
-    [1, n-2] where n is the number of flux surfaces in the file. This is
-    because of the interpolation that is done.
-  outfile: string, name of the output file.
-  uv_grid_multiplicator: integer, the function creates a grid in vmec u
-    and v coordinates for calculation of the boozer variables. This
-    factor determines how many more points should be used compared to
-    the maximum m/n-mode number of |B|. For example, a value of 6 would mean,
-    59 points in u and 25 in v direction will be used if 10 and 4 are
-    the maximum modes numbers for m and n respectively.
-    The default value should work for some cases(?), but might need to
-    be increased for others. [Default: 6]
-
-  output:
-  -------
-  none
-
-  sideeffects:
-  ------------
-  creates outfile.
-  """
-  # Import modules.
-
-  # Look for a fourier transformation module.
-  try:
-    from fourier import fourierseries as fourierseries1
-    print('Using f2py fourierseries .so')
-  except:
-    try:
-      from fourier_win import fourierseries as fourierseries1
-      print('Using Win32 f2py fourierseries DLL')
-    except:
-      def fourierseries1(fmn, u, v, m, n):
-        ycpl = np.sum(fmn*np.exp(1j*(m*u + n*v)))
-        return np.real(ycpl)
-      print('Using Python fourierseries (SLOW!)')
-  # Standard stuff.
-  import math
-  import numpy as np
-  import scipy.interpolate as ip
-  import string
-  import sys
-  import time
-
-  def nextpow2(i):
-    """Return next largest power of 2.
-
-    Return the smallest n > i, with n of the form n = 2^k.
-
-    input:
-    ------
-    i: number (if integer or float should not matter), for which to
-      calculate the next power of 2.
-
-    output:
-    -------
-    integer, as defined above.
-
-    sideeffects:
-    ------------
-    None
-    """
-    n = 1
-    while n < i: n *= 2
-    return n
-
-  def fourierseries(fmn, u, v, m, n):
-    if type(u) == float or u.size == 1:
-      ycpl = np.sum(fmn*np.exp(1j*(m*u + n*v)))
-      return np.real(ycpl)
-    else:
-      y = np.zeros(u.shape)
-      for k in range(u.size):
-        y[k] = fourierseries1(fmn, u[k], v[k], m, n)
-      return y
-
-  pi = np.pi
-
-  nl     = 3          # number of points on each side for Lagrange interpolation
-  plot   = False
-
-  t = time.time()
-
-  low = True # use lower mode number for NetCDF (not Nyquist one)
-  if infile.endswith('nc'):
-    print('Reading NetCDF file {} at flux surface {}'.format(infile,ks))
-    import scipy.io.netcdf as ncdf
-    f = ncdf.netcdf_file(infile)
-    data = f.variables
-
-    enrho = np.copy(data['ns'].data)
-    mlow = np.array(np.copy(data['xm'].data),int)
-    nlow = np.array(-np.copy(data['xn'].data),int)
-    m = np.array(np.copy(data['xm_nyq'].data),int)
-    n = np.array(-np.copy(data['xn_nyq'].data),int)
-    empol = int(np.max(np.abs(m)) + 1)
-    entor = int(np.max(np.abs(n)))
-    empoll = int(np.max(np.abs(mlow)) + 1)
-    entorl = int(np.max(np.abs(nlow)))
-    phip = -np.copy(data['phipf'].data)/(2.0*np.pi)
-    pres = np.copy(data['presf'].data)
-    empmnt= np.copy(data['mnmax_nyq'].data)
-    empmntl= np.copy(data['mnmax'].data)
-    buco =  np.copy(data['buco'].data)
-    bvco =  np.copy(data['bvco'].data)
-    iota =  np.copy(data['iotas'].data)
-    enfp =  np.copy(data['nfp'].data)
-    vp =    np.copy(data['vp'].data)
-
-    try:
-      rmnl = np.copy(data['rmnc'].data - 1.0j*data['rmns'].data)
-      zmnl = np.copy(data['zmnc'].data - 1.0j*data['zmns'].data)
-      lmnl = np.copy(data['lmnc'].data - 1.0j*data['lmns'].data)
-      bsubumn = np.copy(data['bsubumnc'].data - 1.0j*data['bsubumns'].data)
-      bsubvmn = np.copy(data['bsubvmnc'].data - 1.0j*data['bsubvmns'].data)
-      bsubsmn = np.copy(data['bsubsmnc'].data - 1.0j*data['bsubsmns'].data)
-      bsupumn = np.copy(data['bsupumnc'].data - 1.0j*data['bsupumns'].data)
-      bsupvmn = np.copy(data['bsupvmnc'].data - 1.0j*data['bsupvmns'].data)
-      bmn = np.copy(data['bmnc'].data - 1.0j*data['bmns'].data)
-    except:  # Stellarator-symmetric case
-      print('Stellarator-symmetric case')
-      rmnl = np.copy(data['rmnc'].data)
-      zmnl = np.copy(- 1.0j*data['zmns'].data)
-      lmnl = np.copy(- 1.0j*data['lmns'].data)
-      bsubumn = np.copy(data['bsubumnc'].data)
-      bsubvmn = np.copy(data['bsubvmnc'].data)
-      bsubsmn = np.copy(- 1.0j*data['bsubsmns'].data)
-      bsupumn = np.copy(data['bsupumnc'].data)
-      bsupvmn = np.copy(data['bsupvmnc'].data)
-      bmn = np.copy(data['bmnc'].data)
-
-    del data
-    f.close()
-    # use only modes where all quantities are defined
-    condi = (np.abs(m)<empoll) & (np.abs(n)<=entorl)
-    # |B| has more modes than R, Z, lambda, bsubu and bsubv.
-    m_nyq = m
-    n_nyq = n
-
-    if low:
-      m = mlow
-      n = nlow
-      empol = empoll
-      entor = entorl
-      empmnt = empmntl
-      rmn = rmnl
-      zmn = zmnl
-      lmn = lmnl
-      bsubumn = bsubumn[:,condi]
-      bsubvmn = bsubvmn[:,condi]
-      bsubsmn = bsubsmn[:,condi]
-      bsupumn = bsupumn[:,condi]
-      bsupvmn = bsupvmn[:,condi]
-    else:
-      rmn = np.zeros(bsubumn.shape, complex)
-      zmn = np.zeros(bsubumn.shape, complex)
-      lmn = np.zeros(bsubumn.shape, complex)
-      rmn[:,condi] = rmnl
-      zmn[:,condi] = zmnl
-      lmn[:,condi] = lmnl
-
-  else:
-    print('Reading text file {} at flux surface {}'.format(infile,ks))
-    with open(infile) as f:
-      lines = f.readlines()
-
-    block = np.fromstring(lines[0], sep=' ')
-    gamma = block[0]
-    enfp  = int(block[1])
-    enrho = int(block[2])
-    block = np.fromstring(lines[1], sep=' ')
-    empol = int(block[0])
-    entor = int(block[1])
-    empmnt= int(block[2])
-    block = np.fromstring(lines[2], sep=' ')
-    eiasym = int(block[0])
-    phiedge  = block[1]
-
-    lfourier = lines[3:enrho*empmnt+3]
-    lprofile = lines[enrho*empmnt+3:enrho*empmnt+int(math.ceil((enrho-1)*12/5))+4]
-    fourier = np.fromstring(string.join(lfourier),sep=' ').reshape(enrho,empmnt,16)
-    profile = np.fromstring(string.join(lprofile), sep=' ')[0:12*(enrho-1)]\
-        .reshape(enrho-1,12)
-
-    # Fourier quantities
-    rmn = fourier[:,:,0] - 1.0j*fourier[:,:,2]
-    zmn = fourier[:,:,3] - 1.0j*fourier[:,:,1]
-    bsupumn = fourier[:,:,4] - 1.0j*fourier[:,:,6]
-    bsupvmn = fourier[:,:,5] - 1.0j*fourier[:,:,7]
-    lmn = fourier[:,:,9] - 1j*fourier[:,:,8]
-    bmn = None
-    bsubsmn = fourier[:,:,15] - 1.0j*fourier[:,:,12]
-    bsubumn = fourier[:,:,10] - 1.0j*fourier[:,:,13]
-    bsubvmn = fourier[:,:,11] - 1.0j*fourier[:,:,14]
-
-    # Profile quantities
-    iota = profile[:,0] # TODO: this seems to be full mesh, need Lagrange
-    mass = profile[:,1]
-    pres = profile[:,2]
-    phip = profile[:,3]
-    buco = profile[:,4]
-    bvco = profile[:,5]
-    phi  = profile[:,6]
-    vp   = profile[:,7]
-    overr = profile[:,8]
-    jcuru = profile[:,9]
-    jcurv = profile[:,10]
-    specw = profile[:,11]
-
-    # Modenumbers
-    k = 0
-    m = np.zeros(empmnt,dtype=int)
-    n = np.zeros(empmnt,dtype=int)
-    for mk in range(empol):
-      nmin0 = -entor
-      if mk < 1:
-        nmin0 = 0
-      for nk in range(nmin0,entor+1):
-        m[k] = mk
-        n[k] = -nk*enfp
-        k = k+1
-    m_nyq = m
-    n_nyq = n
-
-    # Adjustments
-    iota = np.insert(iota, 0, 0.0)
-    phip = np.insert(phip, 0, 0.0)
-    buco = np.insert(buco, 0, 0.0)
-    bvco = np.insert(bvco, 0, 0.0)
-    vp = np.insert(vp, 0, 0.0)
-
-  ns = enrho - 1
-  ds = 1.0/ns
-  s   = (np.arange(0,ns)+0.5)*ds
-  sf  = (np.arange(0,ns+1))*ds
-
-  # Reduce number of points for radial interpolation if near axis or
-  # near outer border.
-  if(ks < 3 or ks > ns-3):
-    nl = 2
-
-  if(ks < 2 or ks > ns-2):
-    nl = 1
-
-  print('Defining parameters and functions')
-
-  cond1   = (m != 0)
-  cond2   = (n != 0)
-  m1 = m[cond1]; n1 = n[cond1]
-  m2 = m[cond2]; n2 = n[cond2]
-
-  s           = np.insert(s, 0, 0.0)
-  dpsitords   = -phip
-
-  # Full mesh quantities
-  ppoly  = ip.lagrange(sf[ks-nl:ks+nl],pres[ks-nl:ks+nl])
-  pspoly = np.polyder(ppoly)
-  psval  = np.polyval(ppoly,s[ks])
-
-  # Radial interpolation of the quantities. Also get derivative from interpolation.
-  # Half to full grid?
-  rmnval = []; rsmnval = []
-  zmnval = []; zsmnval = []
-  for km in range(empmnt):
-    rpoly = ip.lagrange(sf[ks-nl:ks+nl],rmn[ks-nl:ks+nl,km])
-    rspoly = np.polyder(rpoly)
-    rmnval.append(np.polyval(rpoly, s[ks]))
-    rsmnval.append(np.polyval(rspoly, s[ks]))
-
-    zpoly = ip.lagrange(sf[ks-nl:ks+nl],zmn[ks-nl:ks+nl,km])
-    zspoly = np.polyder(zpoly)
-    zmnval.append(np.polyval(zpoly, s[ks]))
-    zsmnval.append(np.polyval(zspoly, s[ks]))
-
-  rmnval = np.array(rmnval); zmnval = np.array(zmnval)
-  rsmnval= np.array(rsmnval);zsmnsval=np.array(zsmnval)
-  # VMEC writes lambda on the half grid, unlike R and Z.
-  lmnval = lmn[ks,:]
-
-  # Cylindrical coordinates
-  def r(u,v): return fourierseries(rmnval,u,v,m,n)
-  def drdu(u,v): return fourierseries(1j*m*rmnval,u,v,m,n)
-  def drds(u,v): return fourierseries(rsmnval,u,v,m,n)
-
-  def z(u,v): return fourierseries(zmnval,u,v,m,n)
-  def dzdu(u,v): return fourierseries(1j*m*zmnval,u,v,m,n)
-  def dzds(u,v): return fourierseries(zsmnsval,u,v,m,n)
-
-  # Stream function
-  def lam(u,v): return fourierseries(lmnval,u,v,m,n)
-  def dlamdu(u,v): return fourierseries(1j*m*lmnval,u,v,m,n)
-  def dlamdv(u,v): return fourierseries(1j*n*lmnval,u,v,m,n)
-
-  def bsupu(u,v,fsi): return fourierseries(bsupumn[fsi,:],u,v,m,n)
-  def bsupv(u,v,fsi): return fourierseries(bsupvmn[fsi,:],u,v,m,n)
-
-  def bsubs(u,v,fsi): return fourierseries(bsubsmn[fsi,:],u,v,m,n)
-  def bsubu(u,v,fsi): return fourierseries(bsubumn[fsi,:],u,v,m,n)
-  def bsubv(u,v,fsi): return fourierseries(bsubvmn[fsi,:],u,v,m,n)
-
-  def bmod2(u,v,fsi): return bsupu(u,v,fsi)*bsubu(u,v,fsi) +\
-      bsupv(u,v,fsi)*bsubv(u,v,fsi)
-  def bmod(u,v):
-    if bmn is None:
-      return np.sqrt(bmod2(u,v,ks))
-    return fourierseries(bmn[ks,:],u,v,m_nyq,n_nyq)
-
-  # Metric tensor
-  def G(u,v): return drdu(u,v)*dzds(u,v)-drds(u,v)*dzdu(u,v)
-  def sqrtg(u,v): return np.abs(r(u,v)*G(u,v))
-
-  # Alternative definition of stream function
-  def dlamdu0(u,v): return sqrtg(u,v)/dpsitords[ks]*bsupv(u,v,ks)-1.0
-  def dlamdv0(u,v): return (-sqrtg(u,v)/(iota[ks]*dpsitords[ks])*bsupu(u,v,ks)+1.0)*iota[ks]
-
-  # VMEC magnetic coordinates
-  def uf(u,v,fsi): return u + lam(u,v)
-  def sqrtgf(u,v): return sqrtg(u,v)/np.abs(1+dlamdu(u,v))
-  def bsupuf(u,v,fsi): return (1+dlamdu(u,v,fsi))*bsupu(u,v,fsi)+\
-      dlamdv(u,v,fsi)*bsubv(u,v,fsi)
-
-  # Boozer coordinates
-  bsubuB   = np.real(bsubumn[:,0])
-  bsubvB   = np.real(bsubvmn[:,0])
-  bsubuB2  = buco
-  bsubvB2  = bvco
-  pprime   = 0.0
-
-  # output flux surface quantities
-  # TODO: check sign convention. This one matches Strumberger output
-  # TODO: check dV/ds and bvco enfp factor. Documentation says it's already included
-  #       but it seems it needs to be added to get the correct output
-  # TODO: pprime
-  append_boozer_block_head(outfile, s[ks], iota[ks], bsubvB[ks], bsubuB[ks], pprime, vp[ks], enfp)
-
-  def sqrtgB(u,v): return np.abs(dpsitords[ks]*(iota[ks]*bsubuB[ks]+
-                                  bsubvB[ks])/bmod(u,v)**2)
-
-
-  def hcheck(u,v): return sqrtgf(u,v)/sqrtgB(u,v) - 1.0
-
-  # Boozer conversion
-  print('Boozer conversion after Nuehrenberg/Zille')
-
-  hmn1 = (bsubumn[ks,cond1]-1j*m1*bsubuB[ks]*lmnval[cond1])/\
-          (1j*m1*(bsubuB[ks]+bsubvB[ks]/iota[ks]))
-  hmn2 = (bsubvmn[ks,cond2]-1j*n2*bsubuB[ks]*lmnval[cond2])/\
-          (1j*n2*(bsubuB[ks]+bsubvB[ks]/iota[ks]))
-
-  hmn = np.zeros(m.shape, dtype='complex')
-  hmn[cond2] = hmn2
-  hmn[cond1] = hmn1
-
-  def H(u,v): return fourierseries(hmn,u,v,m,n)
-  def dHdu(u,v): return fourierseries(1j*m*hmn,u,v,m,n)
-  def dHdv(u,v): return fourierseries(1j*n*hmn,u,v,m,n)
-
-  def dth(u,v): return fourierseries(lmnval+hmn, u, v, m, n)
-  def dph(u,v): return fourierseries(hmn/iota[ks], u, v, m, n)
-
-  # Calculate Boozer modes
-  m0b = 2*empol-1
-  n0b = 4*entor+1
-  mb = np.zeros(int((m0b-1)*n0b+(n0b-1)/2+1),dtype=int)
-  nb = np.zeros(int((m0b-1)*n0b+(n0b-1)/2+1),dtype=int)
-  k=0
-  for mk in range(m0b):
-    nmin0 = -2*entor
-    if mk < 1:
-      nmin0 = 0
-    for nk in range(nmin0,2*entor+1):
-      mb[k] = mk
-      nb[k] = nk*enfp
-      k = k+1
-
-  nu = uv_grid_multiplicator*np.max(np.abs(m_nyq))-1
-  nv = uv_grid_multiplicator*np.max(np.abs(n_nyq))+1
-  du = 2.0*pi/nu
-  dv = 2.0*pi/nv
-  ug = du*np.arange(nu)
-  vg = dv*np.arange(nv)
-  [U,V] = np.meshgrid(ug,vg)
-  U = U.flatten().T; V = V.flatten().T
-  THB = U + dth(U,V)
-  PHB = V + dph(U,V)
-  R = r(U,V)
-  Z = z(U,V)
-  B = bmod(U,V)
-  H1 = H(U,V)
-  HCHECK = hcheck(U,V)
-  Jbinv = np.abs((1.0+dlamdu(U,V)+dHdu(U,V))*(1.0+dHdv(U,V)/iota[ks])\
-          -dHdu(U,V)/iota[ks]*(dlamdv(U,V)+dHdv(U,V)))
-
-  print("Computing Boozer modes")
-  dthmnb = np.zeros(mb.shape, complex)
-  dphmnb = np.zeros(mb.shape, complex)
-  rmnb = np.zeros(mb.shape, complex)
-  zmnb = np.zeros(mb.shape, complex)
-  bmnb = np.zeros(mb.shape, complex)
-  hmnb = np.zeros(mb.shape, complex)
-  hcheckmnb = np.zeros(mb.shape, complex)
-  for km in range(len(mb)):
-    efun = 2.0/(2.0*np.pi)**2*np.exp(-1.0j*(mb[km]*THB + nb[km]*PHB))*du*dv
-    if (mb[km]==0) and (nb[km]==0):
-      efun = efun/2.0
-    dthmnb[km] = np.sum(efun*Jbinv*(THB-U))
-    dphmnb[km] = np.sum(efun*Jbinv*(PHB-V))
-    rmnb[km] = np.sum(efun*Jbinv*R)
-    zmnb[km] = np.sum(efun*Jbinv*Z)
-    bmnb[km] = np.sum(efun*Jbinv*B)
-    hmnb[km] = np.sum(efun*Jbinv*H1)
-    hcheckmnb[km] = np.sum(efun*Jbinv*HCHECK)
-
-  vmnb = -enfp*dphmnb/(2*np.pi)
-
-  append_boozer_block(outfile, mb, nb, rmnb, zmnb, vmnb, bmnb, enfp)
-
-  elapsed = time.time() - t
-  print('Elapsed time: {} s'.format(elapsed))
-
-
-  #~ plot = True
-  if plot:
-    import matplotlib.pyplot as plt
-    # Check contravariant B_Boozer
-    u = np.linspace(-np.pi,np.pi,100)
-    v = 0
-
-    plt.figure(1)
-    plt.clf()
-    plt.subplot(1,2,1)
-    plt.title('dlamdu')
-    plt.plot(u, [dlamdu(ui,v) for ui in u])
-    plt.plot(u, [dlamdu0(ui,v) for ui in u],'--')
-    plt.legend(['dlamdu','dlamdu0'])
-
-    plt.subplot(1,2,2)
-    plt.title('dlamdv')
-    plt.plot(u, [dlamdv(ui,v) for ui in u])
-    plt.plot(u, [dlamdv0(ui,v) for ui in u],'--')
-    plt.legend(['dlamdv','dlamdv0'])
-
-    plt.figure(3)
-    plt.clf()
-    plt.title('sqrtg')
-    plt.plot(u, [sqrtg(ui,v) for ui in u])
-    plt.plot(u, [sqrtgf(ui,v) for ui in u],'--')
-    plt.plot(u, [sqrtgB(ui,v) for ui in u],'-.')
-
-    plt.figure(4)
-    plt.clf()
-    plt.subplot(1,2,1)
-    plt.title('bsubuB')
-    plt.plot(s, bsubuB)
-    plt.plot(s, bsubuB2,'--')
-    plt.subplot(1,2,2)
-    plt.title('bsubvB')
-    plt.plot(s, bsubvB)
-    plt.plot(s, bsubvB2,'--')
-
-  #  plt.figure(4)
-  #  plt.subplot(1,2,1)
-  #  plt.title('bsupu')
-  #  plt.plot(s, bsupumn)
-  #  plt.subplot(1,2,2)
-  #  plt.title('bsupv')
-  #  plt.plot(s, bsupvmn)
-  #  plt.show()
-
-
-  #  plt.figure(5)
-  #  plt.subplot(1,2,1)
-  #  plt.title('rmn')
-  #  plt.plot(rmnval[(n==0)&(m<5)])
-  #  plt.subplot(1,2,2)
-  #  plt.title('zmn')
-  #  plt.plot(zmnval[(n==0)&(m<5)])
-  #  plt.show()
-
 class BoozerFile:
   """Storing the information in a boozer file.
 
@@ -807,14 +323,14 @@ class BoozerFile:
 
     return self.iota
 
-  def __init__(self, filename: str, *, uv_grid_multiplicator: int = 6):
+  def __init__(self, filename: str):
     """Init routine which takes a string, representing the file to read.
     """
     self.initialize()
 
     if filename != '':
       if filename.endswith('nc'):
-        self.convert_vmec_to_boozer(filename, uv_grid_multiplicator)
+        self.convert_vmec_to_boozer(filename)
       else:
         self.read_boozer(filename)
 
@@ -1296,367 +812,63 @@ class BoozerFile:
     return [dR_dl, l]
 
 
-  def convert_vmec_to_boozer(self, filename: str, uv_grid_multiplicator: int = 6):
-    """Intended to create a boozer file object from a vmec file.
+  def convert_vmec_to_boozer(self, filename: str, mboz: int = None, nboz: int = None):
+    """Fill this object with the Boozer spectra of a VMEC file, from booz_xform.
 
-    This function is thougt for creating a boozer file object from a
-    vmec file.
-    At the same time, it was thought that some speed improvement might
-    be obtained, from not having the vmec file to be read again for each
-    flux surface (as is the case for convert_to_boozer).
+    The phase is m theta + n nper phi, as NEO-2 reads it with inp_swi = 9, and
+    the currents and sqrt(g) have the signs of these left-handed coordinates.
+    booz_xform_to_bc writes the phase m theta - n nper phi instead.
 
     input:
     ------
     filename: string, name (and maybe path), of the vmec file to convert.
-    uv_grid_multiplicator: integer, serves as multiplicator for the m/n
-      grid of vmec. Higher values might be necessary for having a
-      reasanoble boundary. [6]
+    mboz, nboz: integers, largest poloidal mode number plus one and largest
+      toroidal mode number per field period. [4 times those of R and Z]
     """
-
-    # Look for a fourier transformation module.
-    try:
-      from fourier import fourierseries as fourierseries1
-      print('Using f2py fourierseries .so')
-    except:
-      try:
-        from fourier_win import fourierseries as fourierseries1
-        print('Using Win32 f2py fourierseries DLL')
-      except:
-        def fourierseries1(fmn, u, v, m, n):
-          ycpl = np.sum(fmn*np.exp(1j*(m*u + n*v)))
-          return np.real(ycpl)
-        print('Using Python fourierseries (SLOW!)')
-
-    # Standard stuff.
-    import math
+    import booz_xform
     import numpy as np
-    import scipy.interpolate as ip
-    import scipy.io
-    import scipy.constants
-    import string
-    import sys
-    import time
+    from netCDF4 import Dataset
+    from scipy.constants import mu_0
 
-    from libneo import getHeaderDataVMEC
+    with Dataset(filename) as data:
+      get = lambda name: np.array(data[name][:])
+      ntor, vp = int(get('ntor')), get('vp')[1:]
+      mpol = int(get('mpol'))
+      self.flux = float(get('phi')[-1])
+      self.a, self.R = float(get('Aminor_p')), float(get('Rmajor_p'))
 
-    print("Input is netcdf file, converting to boozer.")
+    b = booz_xform.Booz_xform()
+    b.verbose = 0
+    b.read_wout(str(filename))
+    b.mboz = 4*mpol if mboz is None else mboz
+    b.nboz = 4*ntor if nboz is None else nboz
+    b.run()
 
-    t_start = time.time()
+    self.nper = int(b.nfp)
+    self.nsurf = len(b.s_b)
+    self.m0b, self.n0b = int(b.mboz) - 1, int(b.nboz)
+    self.s = list(b.s_b)
+    self.iota = list(b.iota)
+    self.Jpol_divided_by_nper = list(-2.0*np.pi/mu_0*b.Boozer_G/self.nper)
+    self.Itor = list(-2.0*np.pi/mu_0*b.Boozer_I)
+    self.pprime = [0.0]*self.nsurf
+    self.sqrt_g_00 = list(-4.0*np.pi**2*vp/self.nper)
 
-    mu0 = scipy.constants.mu_0
-
-    [self.nper, self.flux, self.a, self.R, self.m0b, self.n0b] = getHeaderDataVMEC.getHeadDataVmecNc(filename)
-
-    n = scipy.io.netcdf_file(filename)
-    data = n.variables
-
-    # Minus one, because we skipp the first flux surface from the file.
-    self.nsurf = np.copy(data['ns'].data) - 1
-
-
-    def nextpow2(i):
-      """Return next largest power of 2.
-
-      Return the smallest n > i, with n of the form n = 2^k.
-
-      input:
-      ------
-      i: number (if integer or float should not matter), for which to
-        calculate the next power of 2.
-
-      output:
-      -------
-      integer, as defined above.
-
-      sideeffects:
-      ------------
-      None
-      """
-      n = 1
-      while n < i: n *= 2
-      return n
-
-    def fourierseries(fmn, u, v, m, n):
-      if type(u) == float or u.size == 1:
-        ycpl = np.sum(fmn*np.exp(1j*(m*u + n*v)))
-        return np.real(ycpl)
-      else:
-        y = np.zeros(u.shape)
-        for k in range(u.size):
-          y[k] = fourierseries1(fmn, u[k], v[k], m, n)
-        return y
-
-    pi = np.pi
-
-    low = True # use lower mode number for NetCDF (not Nyquist one)
-
-    mlow = np.array(np.copy(data['xm'].data),int)
-    nlow = np.array(-np.copy(data['xn'].data),int)
-    m = np.array(np.copy(data['xm_nyq'].data),int)
-    n = np.array(-np.copy(data['xn_nyq'].data),int)
-    empol = int(np.max(np.abs(m)) + 1)
-    entor = int(np.max(np.abs(n)))
-    empoll = int(np.max(np.abs(mlow)) + 1)
-    entorl = int(np.max(np.abs(nlow)))
-    phip = -np.copy(data['phipf'].data)/(2.0*np.pi)
-    pres = np.copy(data['presf'].data)
-    empmnt= np.copy(data['mnmax_nyq'].data)
-    empmntl= np.copy(data['mnmax'].data)
-    buco =  np.copy(data['buco'].data)
-    bvco =  np.copy(data['bvco'].data)
-    iota =  np.copy(data['iotas'].data)
-    enfp =  np.copy(data['nfp'].data)
-    vp =    np.copy(data['vp'].data)
-
-    try:
-      rmnl = np.copy(data['rmnc'].data - 1.0j*data['rmns'].data)
-      zmnl = np.copy(data['zmnc'].data - 1.0j*data['zmns'].data)
-      lmnl = np.copy(data['lmnc'].data - 1.0j*data['lmns'].data)
-      bsubumn = np.copy(data['bsubumnc'].data - 1.0j*data['bsubumns'].data)
-      bsubvmn = np.copy(data['bsubvmnc'].data - 1.0j*data['bsubvmns'].data)
-      bsubsmn = np.copy(data['bsubsmnc'].data - 1.0j*data['bsubsmns'].data)
-      bsupumn = np.copy(data['bsupumnc'].data - 1.0j*data['bsupumns'].data)
-      bsupvmn = np.copy(data['bsupvmnc'].data - 1.0j*data['bsupvmns'].data)
-      bmn = np.copy(data['bmnc'].data - 1.0j*data['bmns'].data)
-    except:  # Stellarator-symmetric case
-      print('Stellarator-symmetric case')
-      rmnl = np.copy(data['rmnc'].data)
-      zmnl = np.copy(- 1.0j*data['zmns'].data)
-      lmnl = np.copy(- 1.0j*data['lmns'].data)
-      bsubumn = np.copy(data['bsubumnc'].data)
-      bsubvmn = np.copy(data['bsubvmnc'].data)
-      bsubsmn = np.copy(- 1.0j*data['bsubsmns'].data)
-      bsupumn = np.copy(data['bsupumnc'].data)
-      bsupvmn = np.copy(data['bsupvmnc'].data)
-      bmn = np.copy(data['bmnc'].data)
-
-    # use only modes where all quantities are defined
-    condi = (np.abs(m)<empoll) & (np.abs(n)<=entorl)
-    # |B| has more modes than R, Z, lambda, bsubu and bsubv.
-    m_nyq = m
-    n_nyq = n
-
-    if low:
-      m = mlow
-      n = nlow
-      empol = empoll
-      entor = entorl
-      empmnt = empmntl
-      rmn = rmnl
-      zmn = zmnl
-      lmn = lmnl
-      bsubumn = bsubumn[:,condi]
-      bsubvmn = bsubvmn[:,condi]
-      bsubsmn = bsubsmn[:,condi]
-      bsupumn = bsupumn[:,condi]
-      bsupvmn = bsupvmn[:,condi]
-    else:
-      rmn = np.zeros(bsubumn.shape, complex)
-      zmn = np.zeros(bsubumn.shape, complex)
-      lmn = np.zeros(bsubumn.shape, complex)
-      rmn[:,condi] = rmnl
-      zmn[:,condi] = zmnl
-      lmn[:,condi] = lmnl
-
-    ns = self.nsurf
-    ds = 1.0/ns
-    s   = (np.arange(0,ns)+0.5)*ds
-    sf  = (np.arange(0,ns+1))*ds
-
-    cond1   = (m != 0)
-    cond2   = (n != 0)
-    m1 = m[cond1]; n1 = n[cond1]
-    m2 = m[cond2]; n2 = n[cond2]
-
-    s           = np.insert(s, 0, 0.0)
-    dpsitords   = -phip
-
-    # Boozer coordinates
-    bsubuB   = np.real(bsubumn[:,0])
-    bsubvB   = np.real(bsubvmn[:,0])
-    bsubuB2  = buco
-    bsubvB2  = bvco
-    pprime   = 0.0
-
-    # Skip index zero as values are not defined, e.g. iota[0] = 0.0
-    for ind in range(1, self.nsurf+1):
-      print('Processing flux surface {}/{}'.format(ind, self.nsurf))
-      t = time.time()
-
-      # Three points of the full grid around ind, two next to the axis and
-      # the outer border.
-      near = slice(ind-1, ind+2 if 1 < ind < ns else ind+1)
-
-      # Full mesh quantities
-      ppoly  = ip.lagrange(sf[near],pres[near])
-      pspoly = np.polyder(ppoly)
-      psval  = np.polyval(ppoly,s[ind])
-
-      # Radial interpolation of the quantities. Also get derivative from interpolation.
-      # Half to full grid?
-      rmnval = []; rsmnval = []
-      zmnval = []; zsmnval = []
-      for km in range(empmnt):
-        rpoly = ip.lagrange(sf[near],rmn[near,km])
-        rspoly = np.polyder(rpoly)
-        rmnval.append(np.polyval(rpoly, s[ind]))
-        rsmnval.append(np.polyval(rspoly, s[ind]))
-
-        zpoly = ip.lagrange(sf[near],zmn[near,km])
-        zspoly = np.polyder(zpoly)
-        zmnval.append(np.polyval(zpoly, s[ind]))
-        zsmnval.append(np.polyval(zspoly, s[ind]))
-
-      rmnval = np.array(rmnval); zmnval = np.array(zmnval)
-      rsmnval= np.array(rsmnval);zsmnsval=np.array(zsmnval)
-      # VMEC writes lambda on the half grid, unlike R and Z.
-      lmnval = lmn[ind,:]
-
-      # Cylindrical coordinates
-      def r(u,v): return fourierseries(rmnval,u,v,m,n)
-      def drdu(u,v): return fourierseries(1j*m*rmnval,u,v,m,n)
-      def drds(u,v): return fourierseries(rsmnval,u,v,m,n)
-
-      def z(u,v): return fourierseries(zmnval,u,v,m,n)
-      def dzdu(u,v): return fourierseries(1j*m*zmnval,u,v,m,n)
-      def dzds(u,v): return fourierseries(zsmnsval,u,v,m,n)
-
-      # Stream function
-      def lam(u,v): return fourierseries(lmnval,u,v,m,n)
-      def dlamdu(u,v): return fourierseries(1j*m*lmnval,u,v,m,n)
-      def dlamdv(u,v): return fourierseries(1j*n*lmnval,u,v,m,n)
-
-      def bsupu(u,v,fsi): return fourierseries(bsupumn[fsi,:],u,v,m,n)
-      def bsupv(u,v,fsi): return fourierseries(bsupvmn[fsi,:],u,v,m,n)
-
-      def bsubs(u,v,fsi): return fourierseries(bsubsmn[fsi,:],u,v,m,n)
-      def bsubu(u,v,fsi): return fourierseries(bsubumn[fsi,:],u,v,m,n)
-      def bsubv(u,v,fsi): return fourierseries(bsubvmn[fsi,:],u,v,m,n)
-
-      def bmod(u,v): return fourierseries(bmn[ind,:],u,v,m_nyq,n_nyq)
-
-      # Metric tensor
-      def G(u,v): return drdu(u,v)*dzds(u,v)-drds(u,v)*dzdu(u,v)
-      def sqrtg(u,v): return np.abs(r(u,v)*G(u,v))
-
-      # Alternative definition of stream function
-      def dlamdu0(u,v): return sqrtg(u,v)/dpsitords[ind]*bsupv(u,v,ind)-1.0
-      def dlamdv0(u,v): return (-sqrtg(u,v)/(iota[ind]*dpsitords[ind])*bsupu(u,v,ind)+1.0)*iota[ind]
-
-      # VMEC magnetic coordinates
-      def uf(u,v,fsi): return u + lam(u,v)
-      def sqrtgf(u,v): return sqrtg(u,v)/np.abs(1+dlamdu(u,v))
-      def bsupuf(u,v,fsi): return (1+dlamdu(u,v,fsi))*bsupu(u,v,fsi)+\
-          dlamdv(u,v,fsi)*bsubv(u,v,fsi)
-
-      # store flux surface quantities
-      # TODO: check sign convention. This one matches Strumberger output
-      # TODO: check dV/ds and bvco enfp factor. Documentation says it's already included
-      #       but it seems it needs to be added to get the correct output
-      # TODO: pprime
-      self.s.append(s[ind])
-      self.iota.append(iota[ind])
-      self.Jpol_divided_by_nper.append(-2.0*pi/mu0*bsubvB[ind]/enfp)
-      self.Itor.append(-2.0*pi/mu0*bsubuB[ind])
-      self.pprime.append(pprime)
-      self.sqrt_g_00.append(-4.0*pi**2*vp[ind]/enfp)
-
-      def sqrtgB(u,v): return np.abs(dpsitords[ind]*(iota[ind]*bsubuB[ind]+
-                                      bsubvB[ind])/bmod(u,v)**2)
-
-
-      def hcheck(u,v): return sqrtgf(u,v)/sqrtgB(u,v) - 1.0
-
-      # Boozer conversion
-      print('Boozer conversion after Nuehrenberg/Zille')
-
-      hmn1 = (bsubumn[ind,cond1]-1j*m1*bsubuB[ind]*lmnval[cond1])/\
-              (1j*m1*(bsubuB[ind]+bsubvB[ind]/iota[ind]))
-      hmn2 = (bsubvmn[ind,cond2]-1j*n2*bsubuB[ind]*lmnval[cond2])/\
-              (1j*n2*(bsubuB[ind]+bsubvB[ind]/iota[ind]))
-
-      hmn = np.zeros(m.shape, dtype='complex')
-      hmn[cond2] = hmn2
-      hmn[cond1] = hmn1
-
-      def H(u,v): return fourierseries(hmn,u,v,m,n)
-      def dHdu(u,v): return fourierseries(1j*m*hmn,u,v,m,n)
-      def dHdv(u,v): return fourierseries(1j*n*hmn,u,v,m,n)
-
-      def dth(u,v): return fourierseries(lmnval+hmn, u, v, m, n)
-      def dph(u,v): return fourierseries(hmn/iota[ind], u, v, m, n)
-
-      # Calculate Boozer modes
-      m0b = 2*empol-1
-      n0b = 4*entor+1
-      mb = np.zeros(int((m0b-1)*n0b+(n0b-1)/2+1),dtype=int)
-      nb = np.zeros(int((m0b-1)*n0b+(n0b-1)/2+1),dtype=int)
-      k=0
-      for mk in range(m0b):
-        nmin0 = -2*entor
-        if mk < 1:
-          nmin0 = 0
-        for nk in range(nmin0,2*entor+1):
-          mb[k] = mk
-          nb[k] = nk*enfp
-          k = k+1
-
-      nu = uv_grid_multiplicator*np.max(np.abs(m_nyq))-1
-      nv = uv_grid_multiplicator*np.max(np.abs(n_nyq))+1
-      du = 2.0*pi/nu
-      dv = 2.0*pi/nv
-      ug = du*np.arange(nu)
-      vg = dv*np.arange(nv)
-      [U,V] = np.meshgrid(ug,vg)
-      U = U.flatten().T; V = V.flatten().T
-      THB = U + dth(U,V)
-      PHB = V + dph(U,V)
-      R = r(U,V)
-      Z = z(U,V)
-      B = bmod(U,V)
-      H1 = H(U,V)
-      HCHECK = hcheck(U,V)
-      Jbinv = np.abs((1.0+dlamdu(U,V)+dHdu(U,V))*(1.0+dHdv(U,V)/iota[ind])\
-              -dHdu(U,V)/iota[ind]*(dlamdv(U,V)+dHdv(U,V)))
-
-      print("Computing Boozer modes")
-      dthmnb = np.zeros(mb.shape, complex)
-      dphmnb = np.zeros(mb.shape, complex)
-      rmnb = np.zeros(mb.shape, complex)
-      zmnb = np.zeros(mb.shape, complex)
-      bmnb = np.zeros(mb.shape, complex)
-      hmnb = np.zeros(mb.shape, complex)
-      hcheckmnb = np.zeros(mb.shape, complex)
-      for km in range(len(mb)):
-        efun = 2.0/(2.0*np.pi)**2*np.exp(-1.0j*(mb[km]*THB + nb[km]*PHB))*du*dv
-        if (mb[km]==0) and (nb[km]==0):
-          efun = efun/2.0
-        dthmnb[km] = np.sum(efun*Jbinv*(THB-U))
-        dphmnb[km] = np.sum(efun*Jbinv*(PHB-V))
-        rmnb[km] = np.sum(efun*Jbinv*R)
-        zmnb[km] = np.sum(efun*Jbinv*Z)
-        bmnb[km] = np.sum(efun*Jbinv*B)
-        hmnb[km] = np.sum(efun*Jbinv*H1)
-        hcheckmnb[km] = np.sum(efun*Jbinv*HCHECK)
-
-      vmnb = -enfp*dphmnb/(2*np.pi)
-
-      self.m.append(list(mb))
-      self.n.append(list(np.array(nb/enfp, dtype=np.int32)))
-      self.rmnc.append(list(+rmnb.real))
-      self.rmns.append(list(-rmnb.imag))
-      self.zmnc.append(list(+zmnb.real))
-      self.zmns.append(list(-zmnb.imag))
-      self.vmnc.append(list(+vmnb.real))
-      self.vmns.append(list(-vmnb.imag))
-      self.bmnc.append(list(+bmnb.real))
-      self.bmns.append(list(-bmnb.imag))
-
-      elapsed = time.time() - t
-      print('Elapsed time: {} s'.format(elapsed))
-
-    elapsed = time.time() - t_start
-    print('Total time: {} s'.format(elapsed))
+    m, n = b.xm_b, -(b.xn_b//self.nper)
+    # The modes with m = 0 have n >= 0 in the file, so their phase is reversed.
+    flip = m == 0
+    n = np.where(flip, -n, n)
+    odd = np.where(flip, -1.0, 1.0)[:, None]
+    zero = np.zeros_like(b.bmnc_b)
+    to_turns = -self.nper/(2.0*np.pi)
+    spectra = dict(
+        rmnc=b.rmnc_b, zmns=odd*b.zmns_b, vmns=to_turns*odd*b.numns_b, bmnc=b.bmnc_b,
+        rmns=odd*b.rmns_b if b.asym else zero, zmnc=b.zmnc_b if b.asym else zero,
+        vmnc=to_turns*b.numnc_b if b.asym else zero, bmns=odd*b.bmns_b if b.asym else zero)
+    self.m = [list(m)]*self.nsurf
+    self.n = [list(n)]*self.nsurf
+    for name, values in spectra.items():
+      setattr(self, name, [list(v) for v in values.T])
 
 
   def extract_pert_field(self, filename_base:str, filename_ext:str=''):
@@ -1699,7 +911,7 @@ class BoozerFile:
       if (check_m_symm and check_n_symm): # Fourier coefficients must be mapped
         sw_spec = 2
       else:
-        error('Check your Boozer file (mode numbers)!\n')
+        raise ValueError('Check your Boozer file (mode numbers)!')
 
     # change now n0b and m0b according to perturbation
     # ~ dline(2) = 0; # only 1 toroidal mode number per file
@@ -1813,24 +1025,20 @@ class BoozerFile:
 
 
 def main():
-  import sys
+  import argparse
 
-  if (len(sys.argv) < 2):
-    print("Usage:")
-    print("./boozer.py infilename [uv_grid_multiplier]")
-  else:
-    infile = sys.argv[1]
-    wout_name = infile + '.bc'
+  parser = argparse.ArgumentParser(
+      description="Convert a VMEC file to Boozer files for NEO-2, one with all "
+                  "modes and one for each toroidal mode number")
+  parser.add_argument("wout", help="VMEC wout file (NetCDF)")
+  parser.add_argument("--mboz", type=int, help="largest poloidal mode number plus one")
+  parser.add_argument("--nboz", type=int, help="largest toroidal mode number per period")
+  args = parser.parse_args()
 
-    if (len(sys.argv) >= 3):
-      uv_grid_multiplier = int(sys.argv[2])
-    else:
-      uv_grid_multiplier = 6
-
-    b = BoozerFile(filename='')
-    b.convert_vmec_to_boozer(filename=infile, uv_grid_multiplicator=uv_grid_multiplier)
-    b.write(wout_name)
-    b.extract_pert_field(filename_base=infile, filename_ext='bc')
+  b = BoozerFile(filename='')
+  b.convert_vmec_to_boozer(args.wout, args.mboz, args.nboz)
+  b.write(args.wout + '.bc')
+  b.extract_pert_field(filename_base=args.wout, filename_ext='bc')
 
 
 if __name__ == "__main__":

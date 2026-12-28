@@ -341,7 +341,7 @@ def test_asymmetric_vmec_bc_to_boozmn_matches_booz_xform_mode_signs(tmp_path):
         bx.write_boozmn(str(booz_xform_path))
 
         bc = BoozerFile(filename="")
-        bc.convert_vmec_to_boozer(str(wout), uv_grid_multiplicator=1)
+        bc.convert_vmec_to_boozer(str(wout), mboz=6, nboz=8)
         bc.write(str(bc_path))
         convert_bc_to_boozmn(bc_path, libneo_path)
 
