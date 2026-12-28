@@ -241,6 +241,19 @@ def convert_boozmn_to_chartmap(
     theta_geom = np.linspace(0.0, TWOPI, ntheta, endpoint=False)
     zeta_geom = np.linspace(0.0, TWOPI / nfp, nzeta, endpoint=False)
 
+    # B^2 sqrt(g) = psi' (G + iota I) > 0 up to the sign of sqrt(g).
+    from libneo.boozer import poloidal_orientation
+
+    zero = np.zeros_like(d["rmnc"][-1])
+    o = poloidal_orientation(d["ixm"], d["rmnc"][-1], d["rmns"][-1] if d["lasym"] else zero,
+                             d["zmnc"][-1] if d["lasym"] else zero, d["zmns"][-1])
+    if covariant_sign * o * torflux_si * (bvco_h[-1] + iota_h[-1] * buco_h[-1]) > 0.0:
+        raise ValueError(
+            "The signs of toroidal flux and currents contradict B^2 > 0. Files of "
+            "bc_to_booz_xform have the right signs with covariant_sign=1, those of "
+            "older versions may need covariant_sign=-1."
+        )
+
     iota_spline = CubicSpline(s_half, iota_h)
     B_theta = covariant_sign * CubicSpline(s_half, buco_h)(s_grid)
     B_phi = covariant_sign * CubicSpline(s_half, bvco_h)(s_grid)

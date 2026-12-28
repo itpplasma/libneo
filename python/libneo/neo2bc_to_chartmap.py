@@ -27,6 +27,7 @@ _PROFILE_NAMES = (
     "s", "iota", "Jpol_divided_by_nper", "Itor", "pprime", "sqrt_g_00"
 )
 _SOURCE_PHASES = {
+    "auto": "from the comments or the equilibrium file",
     "neo2-plus": "m*theta+n*nper*phi",
     "minus": "m*theta-n*nper*phi",
 }
@@ -107,7 +108,7 @@ def _validate_pair(axis, perturbation, *, allow_unspecified=False):
 
 
 def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
-                        geometry="axisymmetric", source_phase="neo2-plus",
+                        geometry="axisymmetric", source_phase="auto",
                         resample=False):
     """Return composed Boozer data without modifying either input.
 
@@ -118,11 +119,14 @@ def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
     ``resample`` retains both radial knot sets on their common support,
     takes equilibrium profiles from the carrier, and permits a perturbation
     file to omit its equilibrium metadata by supplying zeros.
+    ``source_phase='auto'`` takes the convention that the comments of the
+    perturbation file state (Strumberger: plus, Geiger: minus), else the one
+    its geometry shows, else that of the axisymmetric file.
     """
     if geometry not in ("axisymmetric", "full"):
         raise ValueError("geometry must be 'axisymmetric' or 'full'")
     if source_phase not in _SOURCE_PHASES:
-        raise ValueError("source_phase must be 'neo2-plus' or 'minus'")
+        raise ValueError("source_phase must be 'auto', 'neo2-plus' or 'minus'")
     if not np.isfinite(scale):
         raise ValueError("perturbation scale must be finite")
 
@@ -154,6 +158,13 @@ def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
     from libneo.boozer import toroidal_sign
 
     axis_sign = toroidal_sign(axis)
+    if perturbation is None or source_phase == "minus":
+        perturbation_sign = -1
+    elif source_phase == "neo2-plus":
+        perturbation_sign = 1
+    else:
+        perturbation_sign = toroidal_sign(perturbation, default=axis_sign)
+    combined.source_sign = perturbation_sign
 
     combined.m = []
     combined.n = []
@@ -169,8 +180,7 @@ def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
         else:
             perturbation_m = np.asarray(perturbation.m[surface], dtype=int)
             perturbation_n = np.asarray(perturbation.n[surface], dtype=int)
-            if source_phase == "neo2-plus":
-                perturbation_n = -perturbation_n
+            perturbation_n = -perturbation_sign * perturbation_n
         combined.m.append(np.concatenate((axis_m, perturbation_m)))
         combined.n.append(np.concatenate((axis_n, perturbation_n)))
 
@@ -186,8 +196,8 @@ def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
                 perturbation_values = scale * np.asarray(
                     getattr(perturbation, name)[surface], dtype=float
                 )
-                if name in ("vmnc", "vmns") and source_phase == "neo2-plus":
-                    perturbation_values = -perturbation_values
+                if name in ("vmnc", "vmns"):
+                    perturbation_values = -perturbation_sign * perturbation_values
             getattr(combined, name).append(
                 np.concatenate((axis_values, perturbation_values))
             )
@@ -199,7 +209,7 @@ def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
 
 def combine_neo2_boozer_files(axis, perturbation=None, *, scale=1.0,
                                geometry="axisymmetric",
-                               source_phase="neo2-plus", resample=False):
+                               source_phase="auto", resample=False):
     """Read and compose an axisymmetric NEO-2 .bc and optional perturbation."""
     from libneo.boozer import BoozerFile
 
@@ -229,7 +239,7 @@ def convert_neo2bc_to_chartmap(
     nzeta=96,
     rho_min=0.0,
     covariant_sign=1,
-    source_phase="neo2-plus",
+    source_phase="auto",
 ):
     """Write a composed NEO-2 field as an extended Boozer chartmap."""
     from libneo.bc_to_booz_xform import write_boozmn
@@ -250,7 +260,8 @@ def convert_neo2bc_to_chartmap(
         "neo2bc_axis_source": str(axis),
         "neo2bc_axis_sha256": _sha256(axis),
         "neo2bc_fourier_phase": _OUTPUT_PHASE,
-        "neo2bc_source_fourier_phase": _SOURCE_PHASES[source_phase],
+        "neo2bc_source_fourier_phase":
+            _SOURCE_PHASES["neo2-plus" if combined.source_sign == 1 else "minus"],
         "neo2bc_output_fourier_phase": _OUTPUT_PHASE,
         "neo2bc_source_length_unit": "m",
         "neo2bc_source_field_unit": "T",
@@ -308,9 +319,9 @@ def main(argv=None):
     parser.add_argument(
         "--source-phase",
         choices=tuple(_SOURCE_PHASES),
-        default="neo2-plus",
-        help="NEO-2 plus phase is the safe default; use minus only for a "
-        "source known to use the chartmap sign",
+        default="auto",
+        help="toroidal phase of the perturbation file; auto takes it from the "
+        "comments of the file, else from its geometry or the axisymmetric file",
     )
     args = parser.parse_args(argv)
 

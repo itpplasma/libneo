@@ -157,14 +157,25 @@ While the file presented above is a common variant at our institute, it is by fa
 
 #### Two toroidal conventions
 
-The file does not state which convention it uses, and the number of columns does not tell either. $v$ stands for `vmnc` and `vmns`, $N$ for `nper`.
+The number of columns does not tell the convention. $v$ stands for `vmnc` and `vmns`, $N$ for `nper`.
 
 | Source | Phase | Toroidal angle |
 |---|---|---|
 | E. Strumberger (ASDEX Upgrade), `BoozerFile.convert_vmec_to_boozer`, NEO-2 with `inp_swi = 9` | $m\theta + nN\varphi_B$ | $\varphi = \varphi_B + 2\pi v/N$ |
 | J. Geiger (W7-X), `booz_xform_to_bc`, NEO-2 with `inp_swi = 6, 7, 8` | $m\theta - nN\varphi_B$ | $\varphi = \varphi_B - 2\pi v/N$ |
 
-A file read with the wrong convention describes the mirror image with the wrong sign of $\iota$. `libneo.boozer.toroidal_sign` finds the convention from the geometry, since $|B|\,|\mathbf{e}_\varphi + \iota\mathbf{e}_\theta|$ is constant on a flux surface.
+A file read with the wrong convention describes the mirror image with the wrong sign of $\iota$. `libneo.boozer.toroidal_sign` takes the convention from
+
+1. the comments: the names Strumberger or Geiger, or the phase, which libneo writes into the first line,
+2. the geometry, since $|B|\,|\mathbf{e}_\varphi + \iota\mathbf{e}_\theta|$ is constant on a flux surface,
+3. the equilibrium file, for a perturbation file without geometry,
+4. Geiger's convention, with a warning.
+
+Comments that contradict the geometry are an error.
+
+#### Signs of currents and flux
+
+`Jpol/nper` and `Itor` follow Ampere's law in the handedness of $(s, \theta, \varphi)$. With $\theta$ turning from $+R$ to $+Z$ the coordinates are left-handed and $B_\varphi = -\mu_0 N J_\text{pol}/2\pi$, $B_\theta = -\mu_0 I_\text{tor}/2\pi$. In right-handed coordinates both signs are positive. The sign of `flux` differs between sources, so the converters take it from the currents.
 
 #### The form of the Fourier series
 

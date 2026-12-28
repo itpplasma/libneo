@@ -93,6 +93,10 @@ def test_boozmn_of_the_file_is_that_of_booz_xform(converted, tmp_path):
 
     theta, zeta = np.array([0.3, 1.7, 4.0, 5.1]), np.array([0.2, 0.5, 0.9, 1.6])
     with Dataset(tmp_path / "from_bc.nc") as f, Dataset(tmp_path / "direct.nc") as g:
+        j = f["jlist"][:].data - 1
+        for name in ("iota_b", "buco_b", "bvco_b"):
+            np.testing.assert_allclose(f[name][j], g[name][j], rtol=1e-6, err_msg=name)
+        assert f["phi_b"][-1] == pytest.approx(g["phi_b"][-1], rel=1e-5)
         for name, wave in (("bmnc_b", np.cos), ("rmnc_b", np.cos), ("zmns_b", np.sin), ("pmns_b", np.sin)):
             values = [d[name][:].data @ wave(np.multiply.outer(d["ixm_b"][:].data, theta)
                                         - np.multiply.outer(d["ixn_b"][:].data, zeta)) for d in (f, g)]
@@ -122,8 +126,41 @@ def test_toroidal_sign_follows_from_the_geometry(converted, tmp_path):
     assert {f: toroidal_sign(BoozerFile(str(f))) for f in signs} == signs
 
 
-def test_toroidal_sign_needs_the_axisymmetric_geometry(converted):
+def test_toroidal_sign_without_geometry(converted, tmp_path):
     from libneo.boozer import BoozerFile, toroidal_sign
 
-    with pytest.raises(ValueError, match="no equilibrium geometry"):
-        toroidal_sign(BoozerFile(str(converted) + "-n1.bc"))
+    text = Path(str(converted) + "-n1.bc").read_text()
+    phase = ", phase m theta + n nper phi"
+    assert phase in text
+
+    def sign(comment, **kwargs):
+        path = tmp_path / "perturbation.bc"
+        path.write_text(text.replace(phase, comment))
+        return toroidal_sign(BoozerFile(str(path)), **kwargs)
+
+    assert sign(phase) == 1
+    assert sign(phase, default=-1) == 1
+    assert sign(" of J. Geiger", default=1) == -1
+    assert sign("", default=1) == 1
+    with pytest.warns(UserWarning, match="J. Geiger"):
+        assert sign("") == -1
+
+
+def test_comments_that_contradict_the_geometry_are_refused(converted, tmp_path):
+    from libneo.boozer import BoozerFile, toroidal_sign
+
+    path = tmp_path / "wrong.bc"
+    path.write_text(Path(str(converted) + ".bc").read_text().replace(
+        "phase m theta + n nper phi", "phase m theta - n nper phi"))
+    with pytest.raises(ValueError, match="contradicts"):
+        toroidal_sign(BoozerFile(str(path)))
+
+
+def test_plot_functions_use_the_phase_of_the_file(converted):
+    from libneo.boozer import BoozerFile
+
+    bc = BoozerFile(str(converted) + ".bc")
+    phi, k, theta = 0.35, 10, 2 * np.pi * np.arange(16) / 16
+    r, z, b, _ = _fields(bc, k, theta, np.full(16, phi))
+    np.testing.assert_allclose(bc.get_R_Z(16, phi, k), [r, z], rtol=1e-12, atol=1e-12)
+    np.testing.assert_allclose(bc.get_B(16, phi, k), b, rtol=1e-12)

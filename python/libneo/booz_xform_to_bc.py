@@ -4,8 +4,8 @@ Inverse of bc_to_booz_xform, with the same conventions:
 
   s on surface k:      (jlist - 1.5)/(ns - 1), or libneo_s_half when present
   surface functions:   iota_b, buco_b, bvco_b at full-grid index jlist - 1
-  Jpol/nper [A]      = bvco_b [T m] * 2 pi/(mu_0 nfp)
-  Itor [A]           = buco_b [T m] * 2 pi/mu_0
+  Jpol/nper [A]      = -o bvco_b [T m] * 2 pi/(mu_0 nfp), o as in bc_to_booz_xform
+  Itor [A]           = -o buco_b [T m] * 2 pi/mu_0
   vmns, vmnc [ ]     = -pmns_b, -pmnc_b [rad] * nfp/(2 pi): .bc holds
                        (phi_B - phi) nfp/(2 pi), booz_xform p = phi - zeta_B
   n                  = ixn_b/nfp
@@ -59,7 +59,7 @@ def _mean_inverse_b2(m, n_full, bmnc, bmns, nfp, ntheta=64, nphi=64):
 def convert_boozmn_to_bc(boozmn, output, *, precision=16):
     """Read a boozmn NetCDF and write a .bc file with the same field."""
     from libneo.boozer import (_append_boozer_block, _append_boozer_block_head,
-                               write_boozer_head)
+                               poloidal_orientation, write_boozer_head)
 
     d = _read_boozmn(boozmn)
     ns = int(d["ns_b"])
@@ -92,12 +92,13 @@ def convert_boozmn_to_bc(boozmn, output, *, precision=16):
 
     out = Path(output)
     write_boozer_head(str(out), "booz_xform_to_bc", 0, int(m.max()), int(np.abs(n).max()),
-                      len(jlist), nfp, flux, aminor, rmajor, precision=precision)
+                      len(jlist), nfp, flux, aminor, rmajor, precision=precision, toroidal_sign=-1)
+    to_ampere = -poloidal_orientation(m, rmnc[-1], rmns[-1], zmnc[-1], zmns[-1]) * TWOPI / MU0
     for k in range(len(jlist)):
         vprime = (2.0 * np.pi) ** 2 * abs(flux / TWOPI * (g_cov[k] + iota[k] * i_cov[k])) \
             * _mean_inverse_b2(m, n_full, bmnc[k], bmns[k], nfp)
-        _append_boozer_block_head(str(out), s[k], iota[k], g_cov[k] * TWOPI / (MU0 * nfp),
-                                  i_cov[k] * TWOPI / MU0, 0.0, vprime / nfp,
+        _append_boozer_block_head(str(out), s[k], iota[k], to_ampere * g_cov[k] / nfp,
+                                  to_ampere * i_cov[k], 0.0, vprime / nfp,
                                   precision=precision)
         _append_boozer_block(str(out), m, n, rmnc[k], rmns[k], zmnc[k], zmns[k],
                              -pmnc[k] * nfp / TWOPI, -pmns[k] * nfp / TWOPI,

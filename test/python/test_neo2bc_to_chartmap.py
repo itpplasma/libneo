@@ -19,6 +19,8 @@ def _write_bc(path: Path, *, perturbation: bool, surfaces=SURFACES) -> None:
     with path.open("w", encoding="utf-8") as stream:
         stream.write("CC Boozer-coordinate data file\n")
         stream.write("CC manufactured independent oracle\n")
+        if perturbation:
+            stream.write("CC Author: E. Strumberger\n")
         stream.write(
             " m0b   n0b  nsurf  nper    flux [Tm^2]        a [m]          R [m]\n"
         )
@@ -179,7 +181,8 @@ def test_converter_writes_units_sign_and_hash_provenance(
         assert len(dataset.neo2bc_perturbation_sha256) == 64
         assert int(dataset.variables["num_field_periods"][:]) == 2
         # G = mu0 J_pol / (2 pi) must be independent of the output field period.
-        np.testing.assert_allclose(dataset["B_phi"][:], 2e-7 * 5e5 * 1e6)
+        # Ampere's law in the left-handed (s, theta, phi) of the file gives the minus.
+        np.testing.assert_allclose(dataset["B_phi"][:], -2e-7 * 5e5 * 1e6)
 
         theta = np.asarray(dataset.variables["theta"][:])
         zeta = np.asarray(dataset.variables["zeta"][:])
@@ -208,7 +211,7 @@ def test_axis_cylindrical_angle_is_invariant_when_output_nper_changes(
     )
 
     axis, perturbation = manufactured_bc
-    combined = combine_neo2_boozer_files(axis, perturbation)
+    combined = combine_neo2_boozer_files(axis, perturbation, geometry="full")
     assert combined.nper == 2
     assert combined.vmns[0][1] == pytest.approx(4.0e-2)
 
@@ -318,7 +321,7 @@ def test_nonuniform_surfaces_keep_radial_field_and_currents(tmp_path):
         expected = 2 + 0.2*rho[interior]**4 + 0.1*np.cos(theta[:, None])
         np.testing.assert_allclose(ds["Bmod"][0, :, interior]/1e4, expected, rtol=2e-10)
         s = np.asarray(ds["s"][:])
-        np.testing.assert_allclose(ds["B_phi"][:]/1e6, (5e5 + 1e5*rho**2)*2e-7, rtol=2e-10)
+        np.testing.assert_allclose(ds["B_phi"][:]/1e6, -(5e5 + 1e5*rho**2)*2e-7, rtol=2e-10)
         torflux = float(ds.torflux)
         expected_a = -torflux*(0.4*s + 0.05*s*s)
         np.testing.assert_allclose(ds["A_phi"][:], expected_a, rtol=2e-10)
@@ -371,3 +374,16 @@ def test_angle_spectrum_of_axisymmetric_files_has_the_chartmap_sign(name, factor
     for part in ("vmnc", "vmns"):
         np.testing.assert_allclose(getattr(combined, part), factor * np.array(getattr(source, part)))
     assert np.max(np.abs(source.vmns)) > 0
+
+
+@pytest.mark.parametrize("author, n", [("E. Strumberger", -1), ("J. Geiger", 1)])
+def test_unnamed_perturbation_has_the_convention_of_its_equilibrium(manufactured_bc, author, n):
+    from libneo.neo2bc_to_chartmap import combine_neo2_boozer_files
+
+    axis, perturbation = manufactured_bc
+    # Without v both conventions describe the same axisymmetric field.
+    axis.write_text(f"CC Author: {author}\n" + axis.read_text().replace("  0.0  2.0e-2  1.0e-1", "  0.0  0.0  1.0e-1"))
+    perturbation.write_text(perturbation.read_text().replace("CC Author: E. Strumberger\n", ""))
+    combined = combine_neo2_boozer_files(axis, perturbation, geometry="full")
+    np.testing.assert_array_equal(combined.n[0], [0, 0, n, n])
+    np.testing.assert_allclose(combined.vmnc[0][2:], [-n * -6.0e-4, -n * 1.2e-3])
