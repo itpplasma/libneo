@@ -2,7 +2,7 @@ module boozer_sub
     use spl_three_to_five_sub
     use interpolate, only: BatchSplineData1D, BatchSplineData3D, &
                            construct_batch_splines_1d, construct_batch_splines_3d, &
-                           evaluate_batch_splines_1d_der2, &
+                           evaluate_batch_splines_1d_der, evaluate_batch_splines_1d_der2, &
                            evaluate_batch_splines_1d_der3, &
                            evaluate_batch_spline_1d_scalar_cubic_der, &
                            evaluate_batch_spline_1d_pair_cubic_der, &
@@ -1636,20 +1636,23 @@ contains
             angular_spline_order)
         !> Populate the module-level Boozer batch splines from an already-parsed
         !> chartmap record, bypassing the VMEC-based compute_boozer_data path.
+        !> With use_B_r set, the record has to carry the geometry.
         use vector_potentail_mod, only: torflux, ns, hs
         use new_vmec_stuff_mod, only: nper, rmajor, ns_A, vmec_B_scale, vmec_RZ_scale
         use boozer_coordinates_mod, only: ns_s_B, ns_tp_B, ns_B, n_theta_B, &
                                           n_phi_B, hs_B, h_theta_B, h_phi_B, &
                                           use_B_r, use_del_tp_B
         use boozer_chartmap_types, only: boozer_chartmap_data_t
+        use boozer_chartmap_radial, only: radial_field_from_geometry
 
         type(boozer_chartmap_data_t), intent(inout) :: d
         integer, intent(in), optional :: radial_spline_order, angular_spline_order
         real(dp), allocatable :: y_aphi(:, :), y_bcovar(:, :), y_bmod(:, :, :, :)
-        real(dp) :: s_min, s_max
+        real(dp), allocatable :: iota(:)
+        real(dp) :: s_min, s_max, a_phi(1), da_phi(1)
         real(dp) :: b_scale, rz_scale, covar_scale, flux_scale
         integer :: spline_order, field_radial_order, field_angular_order
-        integer :: i_s, i_theta, i_phi, iq, table_index
+        integer :: i_rho
         integer :: order_3d(3)
         logical :: periodic_3d(3)
         real(dp) :: x_min_3d(3), x_max_3d(3)
@@ -1682,9 +1685,13 @@ contains
         d%B_theta = covar_scale*d%B_theta
         d%B_phi = covar_scale*d%B_phi
         d%Bmod = b_scale*d%Bmod
+        if (allocated(d%x)) d%x = rz_scale*d%x
+        if (allocated(d%y)) d%y = rz_scale*d%y
+        if (allocated(d%z)) d%z = rz_scale*d%z
 
         ! Set global parameters used by splint_boozer_coord.
-        torflux = flux_scale*d%torflux
+        d%torflux = flux_scale*d%torflux
+        torflux = d%torflux
         nper = d%nfp
         rmajor = d%rmajor*rz_scale
 
@@ -1697,7 +1704,6 @@ contains
         hs_B = d%rho(2) - d%rho(1)
         h_theta_B = d%h_theta
         h_phi_B = d%h_phi
-        use_B_r = .false.
         use_del_tp_B = .false.
 
         ! Set vector_potentail_mod parameters for A_phi spline
@@ -1728,20 +1734,29 @@ contains
 
         ! Build the 3D field batch spline over (rho_tor, theta_B, phi_B). The
         ! reader appended exact endpoint planes for the periodic spline. The
-        ! chartmap stores Bmod only and leaves use_B_r off, so the field spline
-        ! carries the single Bmod quantity.
+        ! quantities are those of build_boozer_field3d_batch_spline.
         order_3d = [ns_s_B, ns_tp_B, ns_tp_B]
         periodic_3d = [.false., .true., .true.]
         x_min_3d = [d%rho(1), 0.0_dp, 0.0_dp]
         x_max_3d = [d%rho(d%n_rho), h_theta_B*real(d%n_theta - 1, dp), &
                     h_phi_B*real(d%n_phi - 1, dp)]
 
-        allocate (y_bmod(d%n_rho, d%n_theta, d%n_phi, 1))
+        field3d_num_quantities = merge(3, 1, use_B_r)
+        allocate (y_bmod(d%n_rho, d%n_theta, d%n_phi, field3d_num_quantities))
         y_bmod(:, :, :, 1) = d%Bmod
+        if (use_B_r) then
+            allocate (iota(d%n_rho))
+            do i_rho = 1, d%n_rho
+                call evaluate_batch_splines_1d_der(aphi_batch_spline, d%rho(i_rho)**2, &
+                    a_phi, da_phi)
+                iota(i_rho) = -da_phi(1)/d%torflux
+            end do
+            call radial_field_from_geometry(d, iota, field_radial_order, &
+                field_angular_order, y_bmod(:, :, :, 3), y_bmod(:, :, :, 2))
+        end if
         call construct_batch_splines_3d(x_min_3d, x_max_3d, y_bmod, order_3d, &
                                         periodic_3d, field3d_batch_spline)
         field3d_batch_spline_ready = .true.
-        field3d_num_quantities = 1
         deallocate (y_bmod)
         if (boozer_regular_enabled) &
             call build_boozer_regular_from_polar(d%rho, d%Bmod, d%B_theta, d%B_phi)

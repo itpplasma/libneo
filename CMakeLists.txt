@@ -351,6 +351,7 @@ find_package(LAPACK REQUIRED)
 
 add_library(boozer STATIC
     src/boozer_chartmap_types.f90
+    src/boozer_chartmap_radial.f90
     src/boozer_surface.f90
     src/vmec_axis_bmod.f90
     src/boozer_hybrid.f90

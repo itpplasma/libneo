@@ -946,6 +946,13 @@ set_tests_properties(test_boozer_chartmap_roundtrip PROPERTIES
   WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
   FIXTURES_REQUIRED vmec_wout)
 
+add_executable(test_boozer_chartmap_radial.x source/test_boozer_chartmap_radial.f90)
+target_link_libraries(test_boozer_chartmap_radial.x neo)
+add_test(NAME test_boozer_chartmap_radial COMMAND test_boozer_chartmap_radial.x)
+set_tests_properties(test_boozer_chartmap_radial PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+  FIXTURES_REQUIRED vmec_wout)
+
 add_executable(test_boozer_chartmap_asymmetric_axis.x
   source/test_boozer_chartmap_asymmetric_axis.f90)
 target_link_libraries(test_boozer_chartmap_asymmetric_axis.x neo)

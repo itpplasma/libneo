@@ -95,7 +95,8 @@ subroutine magfie_with_status(x, bmod, sqrtg, bder, hcovar, hctrvr, hcurl, statu
   hctrvr(2) = hf/x(1)
   hctrvr(3) = hz
 
-  ! hcurl = (curl vecB)/B and not curl vech = curl (vecB/B) (?)
+  ! curl h = (curl B)/B + h x grad(ln B): the curl of the unit vector h = B/|B|,
+  ! not (curl B)/B.
   hcurl(1)=((bzf-x(1)*bfz)/bmod    + hcovar(2)*bder(3)-hcovar(3)*bder(2))/sqrtg
   hcurl(2)=((brz-bzr)/bmod         + hcovar(3)*bder(1)-hcovar(1)*bder(3))/sqrtg
   hcurl(3)=((bf+x(1)*bfr-brf)/bmod + hcovar(1)*bder(2)-hcovar(2)*bder(1))/sqrtg
