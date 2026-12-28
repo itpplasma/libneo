@@ -74,10 +74,11 @@ def reference(wout):
         low_p = (r_t*r_p + z_t*z_p)*b_t + (radius**2 + r_p**2 + z_p**2)*b_p
         b = np.sqrt(low_t*b_t + low_p*b_p)
         log_b = np.log(b)
+        volume = abs(jacobian)
         current += np.mean(((derivative(low_p, k_theta) - derivative(low_t, k_phi))
-                            / (b*jacobian))**2)
+                            / (b*jacobian))**2*volume)
         gradient += np.mean(((low_t*derivative(log_b, k_phi)
-                              - low_p*derivative(log_b, k_theta))/(b*jacobian))**2)
+                              - low_p*derivative(log_b, k_theta))/(b*jacobian))**2*volume)
     return np.sqrt(current/gradient)
 
 
@@ -154,7 +155,7 @@ def main():
                       f"warning {warned}")
                 # The two samples of the radius and the map of lambda to the full mesh
                 # differ by up to 1e-3 on 50 surfaces.
-                failed |= abs(value - expected) > 0.1*expected + 1e-3
+                failed |= abs(value - expected) > 0.01*expected + 1e-3
                 failed |= warned != (value > LARGE)
             shifted = Path(work)/("shifted_" + Path(wout).name)
             shift_theta(wout, shifted)

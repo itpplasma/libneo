@@ -77,8 +77,8 @@ contains
         !$omp end parallel do
     end function current_falls
 
-    !> Mean squares of the drifts by the radial current and by grad B at s = (j - 1/2)/(ns - 1),
-    !> with a common factor.
+    !> Volume integrals of the squared drifts by the radial current and by grad B per ds at
+    !> s = (j - 1/2)/(ns - 1), with a common factor.
     subroutine surface_drifts(st, j, d_theta, d_phi, square)
         type(vmec_state_t), intent(in) :: st
         integer, intent(in) :: j
@@ -104,8 +104,9 @@ contains
         log_B = 0.5_dp*log((up_t*B_theta + up_p*B_phi)/sqg)
         current = matmul(d_theta, B_phi) - matmul(B_theta, transpose(d_phi))
         gradient = B_theta*matmul(log_B, transpose(d_phi)) - B_phi*matmul(d_theta, log_B)
-        sqg = exp(-log_B)/sqg
-        square = [sum((sqg*current)**2), sum((sqg*gradient)**2)]/size(sqg)
+        ! (drift/(sqrt(g) B))**2 times the volume element sqrt(g)
+        sqg = exp(-2.0_dp*log_B)/sqg
+        square = [sum(sqg*current**2), sum(sqg*gradient**2)]/size(sqg)
     end subroutine surface_drifts
 
     !> |B| at s = (j - 1/2)/(ns - 1) on a uniform grid of theta and of one field period of phi.
