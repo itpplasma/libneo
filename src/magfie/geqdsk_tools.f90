@@ -14,8 +14,8 @@ module geqdsk_tools
        geqdsk_check_consistency, geqdsk_GS_prefactor, geqdsk_classify, geqdsk_standardise
 
   type :: cocos_t
-     integer :: exp_Bpol, sgn_cyl, sgn_dpsi, sgn_Btor, sgn_Itor, &
-          sgn_F, sgn_q, sgn_Bpol, sgn_pol, index
+     integer :: exp_Bpol = 0, sgn_cyl = 0, sgn_dpsi = 0, sgn_Btor = 0, sgn_Itor = 0, &
+          sgn_F = 0, sgn_q = 0, sgn_Bpol = 0, sgn_pol = 0, index = 0
   end type cocos_t
 
   type :: geqdsk_t
@@ -44,6 +44,7 @@ contains
   subroutine geqdsk_deinit(geqdsk)
     type(geqdsk_t), intent(inout) :: geqdsk
 
+    geqdsk%cocos = cocos_t()
     geqdsk%fname = ''
     if (allocated(geqdsk%fpol)) deallocate(geqdsk%fpol)
     if (allocated(geqdsk%pres)) deallocate(geqdsk%pres)
@@ -323,7 +324,7 @@ contains
     type(geqdsk_t), intent(inout) :: geqdsk
     real(dp) :: GS_prefactor
 
-    geqdsk%cocos = cocos_t(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    geqdsk%cocos = cocos_t()
     geqdsk%cocos%sgn_cyl = +1  ! specified by GEQDSK format and assumed in field_divB0.f90
     geqdsk%cocos%sgn_dpsi = sign_array([geqdsk%sibry - geqdsk%simag], 'SIBRY-SIMAG')
     geqdsk%cocos%sgn_Btor = sign_array([geqdsk%bcentr], 'BCENTR')
@@ -365,6 +366,7 @@ contains
   subroutine geqdsk_standardise(geqdsk)
     type(geqdsk_t), intent(inout) :: geqdsk
 
+    if (geqdsk%cocos%index == 0) call geqdsk_classify(geqdsk)
     if (geqdsk%cocos%sgn_Bpol == +1) then
        write (*, invert_fmt) 'SIMAG, SIBRY, PSIRZ, PPRIME, FFPRIM'
        geqdsk%simag = -geqdsk%simag
