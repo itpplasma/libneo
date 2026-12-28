@@ -155,6 +155,17 @@ TODO
 
 While the file presented above is a common variant at our institute, it is by far not the only version. Besides different names for the quantities, there are other differences like number of columns or quantities missing and replaced by others.
 
+#### Two toroidal conventions
+
+The file does not state which convention it uses, and the number of columns does not tell either. $v$ stands for `vmnc` and `vmns`, $N$ for `nper`.
+
+| Source | Phase | Toroidal angle |
+|---|---|---|
+| E. Strumberger (ASDEX Upgrade), `BoozerFile.convert_vmec_to_boozer`, NEO-2 with `inp_swi = 9` | $m\theta + nN\varphi_B$ | $\varphi = \varphi_B + 2\pi v/N$ |
+| J. Geiger (W7-X), `booz_xform_to_bc`, NEO-2 with `inp_swi = 6, 7, 8` | $m\theta - nN\varphi_B$ | $\varphi = \varphi_B - 2\pi v/N$ |
+
+A file read with the wrong convention describes the mirror image with the wrong sign of $\iota$. `libneo.boozer.toroidal_sign` finds the convention from the geometry, since $|B|\,|\mathbf{e}_\varphi + \iota\mathbf{e}_\theta|$ is constant on a flux surface.
+
 #### The form of the Fourier series
 
 The Fourier series is expressed in terms of real coefficients i.e. the series consists of $\sin$ and cosine instead of complex exponentials. This is signified by the ending of the coefficients i.e.

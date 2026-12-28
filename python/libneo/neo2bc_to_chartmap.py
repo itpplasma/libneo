@@ -1,9 +1,11 @@
 """Compose NEO-2 Boozer spectra and write a SIMPLE-compatible chartmap.
 
 The NEO-2 ASDEX-U reader evaluates ``m*theta + n*nper*phi``, while chartmaps
-use ``m*theta - n*nfp*zeta``. This converter changes the perturbation mode
-sign at that boundary. Axisymmetric modes remain unchanged, and the separate
-perturbation file defines the output field periodicity.
+use ``m*theta - n*nfp*zeta``. The angle spectrum v has the other sign too:
+phi = phi_B + 2 pi/nper v there, phi = phi_B - 2 pi/nper v here. This converter
+changes both signs of the perturbation, and that of v in the axisymmetric file
+if its geometry requires it. The perturbation file defines the output field
+periodicity.
 """
 
 from __future__ import annotations
@@ -149,6 +151,10 @@ def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
     combined.Jpol_divided_by_nper *= period_scale
     combined.sqrt_g_00 *= period_scale
 
+    from libneo.boozer import toroidal_sign
+
+    axis_sign = toroidal_sign(axis)
+
     combined.m = []
     combined.n = []
     for name in _COEFFICIENTS:
@@ -171,7 +177,7 @@ def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
         for name in _COEFFICIENTS:
             axis_values = np.asarray(getattr(axis, name)[surface], dtype=float)
             if name in ("vmnc", "vmns"):
-                axis_values = axis_values * output_nper / axis.nper
+                axis_values = -axis_sign * axis_values * output_nper / axis.nper
             if perturbation is None:
                 perturbation_values = np.empty(0)
             elif name in _GEOMETRY_COEFFICIENTS and geometry == "axisymmetric":
@@ -180,6 +186,8 @@ def combine_boozer_data(axis, perturbation=None, *, scale=1.0,
                 perturbation_values = scale * np.asarray(
                     getattr(perturbation, name)[surface], dtype=float
                 )
+                if name in ("vmnc", "vmns") and source_phase == "neo2-plus":
+                    perturbation_values = -perturbation_values
             getattr(combined, name).append(
                 np.concatenate((axis_values, perturbation_values))
             )
@@ -262,7 +270,7 @@ def convert_neo2bc_to_chartmap(
 
     with tempfile.TemporaryDirectory(prefix="libneo-neo2bc-") as directory:
         boozmn = Path(directory) / "composed.boozmn.nc"
-        write_boozmn(combined, boozmn, source=axis, explicit_surfaces=True)
+        write_boozmn(combined, boozmn, source=axis, explicit_surfaces=True, toroidal_sign=-1)
         return convert_boozmn_to_chartmap(
             boozmn,
             output,

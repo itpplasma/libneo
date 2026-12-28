@@ -207,7 +207,7 @@ def test_symmetric_bc_writes_modes_with_booz_xform_signs(tmp_path):
     )
 
     out = tmp_path / "sym.nc"
-    write_boozmn(bc, out)
+    write_boozmn(bc, out, toroidal_sign=-1)
 
     d = _read_boozmn(out)
     assert d["lasym"] == 0
@@ -280,7 +280,7 @@ def test_asymmetric_bc_writes_phase_coefficients_with_booz_xform_signs(tmp_path)
     )
 
     out = tmp_path / "asym.nc"
-    write_boozmn(bc, out)
+    write_boozmn(bc, out, toroidal_sign=-1)
 
     d = _read_boozmn(out)
     assert d["lasym"] == 1
