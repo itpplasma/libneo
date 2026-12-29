@@ -387,13 +387,17 @@ contains
         real(dp), parameter :: factors(9) = [18.0_dp, 18.0_dp, 18.0_dp, &
                                              18.0_dp, 6.0_dp, 6.0_dp, &
                                              2.0_dp, 6.0_dp, 1.0_dp/3]
+        ! Round-off grows with the weights of the second radial derivatives, which are
+        ! proportional to the square of the number of intervals: 1e-10 on the 48 of the
+        ! file, and lambda is solved on 240.
+        real(dp), parameter :: ROUND_OFF = 1.0e-10_dp*(240.0_dp/48.0_dp)**2
         real(dp) :: scale
         integer :: k
         do k = 1, 9
             scale = maxval(abs(base(k, :, :)))*factors(k)
             call check('VMEC field/length scaling', &
                        maxval(abs(changed(k, :, :) - factors(k)*base(k, :, :))) &
-                       /max(scale, tiny(1.0_dp)), 1.0e-10_dp)
+                       /max(scale, tiny(1.0_dp)), ROUND_OFF)
         end do
     end subroutine check_scaling
 end program test_boozer_hybrid_grid

@@ -410,9 +410,11 @@ contains
             rhs = sum(tb%rmnc*t%rmnc) + sum(tb%zmns*t%zmns) + sum(tb%lmns*t%lmns) &
                   + sum(tb%iotas*t%iotas) + tb%phiedge*t%phiedge + tb%rmajor*t%rmajor
             ! Dot-product test normalized by |yb| |J t| (Cauchy-Schwarz), so that an
-            ! accidental cancellation in <yb, J t> does not count as an error.
+            ! accidental cancellation in <yb, J t> does not count as an error. The Hamada
+            ! II route is limited by its round-off of 2e-11, see above.
             call report('adjoint duality |<yb, J t> - <J^T yb, t>|/(|yb| |J t|)', &
-                        abs(lhs - rhs)/sqrt(spec_dot(yb, yb)*spec_dot(yd, yd)), 1.0e-13_dp)
+                        abs(lhs - rhs)/sqrt(spec_dot(yb, yb)*spec_dot(yd, yd)), &
+                        merge(2.0e-11_dp, 1.0e-13_dp, routes(ir) == SFL_STRAIGHT_CURRENT))
             err = max(maxval(abs(yv%bmnc - y%bmnc)), abs(yv%g(1) - y%g(1)))
             call report('primal of vjp = primal', err, 0.0_dp)
         end do
