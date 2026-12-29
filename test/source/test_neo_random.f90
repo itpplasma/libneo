@@ -23,6 +23,7 @@ program test_neo_random
 
     call test_reference_draws
     call test_streams_of_threads
+    call test_seeds_of_threads
     call test_seed_from_entropy
 
 contains
@@ -70,6 +71,22 @@ contains
                 error stop "stream of a thread"
         end do
     end subroutine test_streams_of_threads
+
+    ! Threads that seed at the same time each get the seed that they gave.
+    subroutine test_seeds_of_threads
+        integer :: i, words(8), n_wrong
+
+        n_wrong = 0
+        !$omp parallel do num_threads(4) schedule(static, 1) private(words) &
+        !$omp reduction(+:n_wrong)
+        do i = 1, 100000
+            call random_seed(put=seed + i)
+            call random_seed(get=words)
+            if (any(words /= seed + i)) n_wrong = n_wrong + 1
+        end do
+        !$omp end parallel do
+        if (n_wrong > 0) error stop "a thread has the seed of another"
+    end subroutine test_seeds_of_threads
 
     subroutine test_seed_from_entropy
         real(real64) :: first(2)
