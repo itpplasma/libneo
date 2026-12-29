@@ -70,9 +70,11 @@ contains
             !$omp critical (neo_random_master)
             master_state = ieor(words_to_state(put(1:8)), seed_key)
             master_ready = .true.
-            streams_started = 0
+            ! In the same critical section, or a thread gets the seed of another.
+            state = master_state
+            streams_started = 1
             !$omp end critical (neo_random_master)
-            call start_stream
+            state_ready = .true.
         else if (present(get)) then
             if (ubound(get, 1) < 8) error stop "random_seed: get needs 8 words"
             if (.not. state_ready) call start_stream
