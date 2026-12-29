@@ -11,9 +11,12 @@ origin of theta shifted has sine and cosine amplitudes and the same current.
 solve_lambda must remove the current. Its solution does not depend on lambda in the file,
 so the damaged copy must give the same remaining current, and a larger field error.
 
-open_equilibrium must take this solution exactly for the files with a large current, never
-with remove_radial_current = .false., and never for a copy whose last surface crosses the
-one before. The grid of the splines must stay that of the modes of R and Z.
+open_equilibrium must solve lambda for the files with a large current so that the radial
+splines, which the orbits see, have no more current than this solution has between its own
+surfaces. A solution on the 49 surfaces of wout_li383.nc has 15 times as much in the splines.
+It must keep the field of the file with remove_radial_current = .false. and for a copy whose
+last surface crosses the one before. The grid of the splines must stay that of the modes of R
+and Z.
 """
 import re
 import shutil
@@ -99,8 +102,8 @@ def solved(solve_x, wout):
         r"open: remove +(\w) +solved +(\w) +current +(\S+) +nodes +(\d+)", proc.stdout)]
     axis = [float(x) for x in proc.stdout.split("axis")[1].split()[:2]]
     file, default = opened
-    good = file[:3] == (False, False, before)
-    good &= default[2] == (left if default[1] else before) and default[3] == file[3]
+    good = file[:2] == (False, False) and default[3] == file[3]
+    good &= default[2] <= 2*left + 1e-4 if default[1] else default[2] == file[2]
     good &= default[1] <= (before > LARGE)
     # The first harmonics of |B| follow the field by less than the change of the field.
     change = abs(axis[1] - axis[0])

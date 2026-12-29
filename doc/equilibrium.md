@@ -63,8 +63,11 @@ the warning off.
 VMEC solves R = 0 for the modes of lambda in the file. The metric couples them to higher
 modes, where R remains. The tables `bsubumnc` and `bsubvmnc` hide it, since VMEC cuts them
 off at the same modes. For a VMEC file above 1 % `open_equilibrium` solves the equation
-again with half as many modes more plus three, on the surfaces and with the iota of the
-file. This lambda minimizes the integral of B**2 sqrt(g), and the file exceeds the minimum
+again with half as many modes more plus three and with the iota of the file. The surfaces are
+those of the file, with interpolated ones between them up to at least 200 intervals. The
+metric of the solution is linear between the surfaces and that of the orbits a spline. On the
+49 surfaces of li383 the difference left 1.3 % of the drift, and with the interpolated ones
+0.09 %. This lambda minimizes the integral of B**2 sqrt(g), and the file exceeds the minimum
 by the integral of |delta B|**2 sqrt(g). A second message gives the root mean
 square of delta B relative to B and the drift by the radial current that is left.
 
@@ -73,6 +76,11 @@ square of delta B relative to B and the drift by the radial current that is left
   with a message.
 - The force error J x B - grad p is no criterion. Its radial part takes differences between
   surfaces and amplifies their noise by 1/ds. R has derivatives within a surface only.
+- For a quasi-isodynamic file with 51 surfaces, 354 of 1024 alphas were lost within 10 ms
+  without the interpolated surfaces and 337 with them. ASCOT5 loses 336 in the same field.
+- `equilibrium_files: keep_file_surfaces = .true.` gives the solved lambda on the surfaces of
+  the file. The quality check of Boozer maps judges their number, and `boozer_vmec_ad` takes
+  tangents on them.
 - R, Z, iota, pressure and toroidal flux stay those of the file. Their errors remain, and an
   equilibrium with more modes is better.
 - `equilibrium_files: remove_radial_current = .false.` keeps the field of the file, for
