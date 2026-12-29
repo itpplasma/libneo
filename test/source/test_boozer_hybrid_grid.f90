@@ -387,13 +387,19 @@ contains
         real(dp), parameter :: factors(9) = [18.0_dp, 18.0_dp, 18.0_dp, &
                                              18.0_dp, 6.0_dp, 6.0_dp, &
                                              2.0_dp, 6.0_dp, 1.0_dp/3]
+        ! A last-bit change of the scaled input is amplified by the radial
+        ! derivatives in B_r: 0, 1.8e-10 or 3.9e-10 for 14 pairs of factors, and at
+        ! most 1e-12 in the other quantities. Powers of two give exactly 0.
+        real(dp), parameter :: tolerances(9) = [1.0e-10_dp, 1.0e-10_dp, 1.0e-10_dp, &
+                                                1.0e-10_dp, 1.0e-10_dp, 1.0e-10_dp, &
+                                                1.0e-10_dp, 1.0e-9_dp, 1.0e-10_dp]
         real(dp) :: scale
         integer :: k
         do k = 1, 9
             scale = maxval(abs(base(k, :, :)))*factors(k)
             call check('VMEC field/length scaling', &
                        maxval(abs(changed(k, :, :) - factors(k)*base(k, :, :))) &
-                       /max(scale, tiny(1.0_dp)), 1.0e-10_dp)
+                       /max(scale, tiny(1.0_dp)), tolerances(k))
         end do
     end subroutine check_scaling
 end program test_boozer_hybrid_grid
