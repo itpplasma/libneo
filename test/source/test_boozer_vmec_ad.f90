@@ -388,6 +388,7 @@ contains
     subroutine respline(t, eps)
         use new_vmec_stuff_mod, only: rmnc, zmns, almns, aiota, kpar
         use vector_potentail_mod, only: torflux
+        use equilibrium_files, only: keep_file_surfaces
         use vmec_alloc_sub, only: new_allocate_vmec_stuff, new_deallocate_vmec_stuff
         use vmecin_sub, only: lambda_half_to_full_map
         use spline_vmec_sub, only: initialize_vmec_data_and_arrays, &
@@ -398,8 +399,10 @@ contains
         real(dp), intent(in) :: eps
         real(dp), allocatable :: dlam(:, :)
 
+        keep_file_surfaces = .true.
         call new_allocate_vmec_stuff()
         call initialize_vmec_data_and_arrays()
+        keep_file_surfaces = .false.
         rmnc = rmnc + eps*ctx%fac_r*t%rmnc
         zmns = zmns + eps*ctx%fac_r*t%zmns
         allocate (dlam(size(t%lmns, 1), 0:kpar))

@@ -66,8 +66,8 @@ contains
         call nc_close(ncid)
     end subroutine axis_bmod_init
 
-    !> Harmonics of |B| of st in the modes of b. The first half surface keeps its lambda and
-    !> the harmonics of the file.
+    !> Harmonics of |B| of st in the modes and on the half mesh of b, which st may refine by
+    !> an odd factor. The first surface of st keeps its lambda, so the file its harmonics.
     subroutine half_mesh_field(b, st, harmonics, sine)
         use equilibrium_base, only: vmec_state_t
         use equilibrium_consistency, only: surface_field_strength
@@ -78,8 +78,9 @@ contains
         real(dp), parameter :: TWOPI = 8.0_dp*atan(1.0_dp)
         real(dp), allocatable :: field(:, :), theta(:), phi(:)
         real(dp) :: shift
-        integer :: nt, np, j, k, l, n_max
+        integer :: nt, np, j, k, l, n_max, factor
 
+        factor = (st%ns - 1)/(size(harmonics, 2) - 1)
         n_max = maxval(abs(st%xn))/st%nfp
         nt = 6*maxval(st%xm) + 5
         np = merge(6*n_max + 5, 1, n_max > 0)
@@ -89,8 +90,8 @@ contains
         shift = 0.0_dp
         if (present(sine)) shift = merge(0.25_dp*TWOPI, 0.0_dp, sine)
         !$omp parallel do private(field, k, l)
-        do j = 2, st%ns - 1
-            call surface_field_strength(st, j, field)
+        do j = merge(1, 2, factor > 1), size(harmonics, 2) - 1
+            call surface_field_strength(st, factor*(j - 1) + (factor + 1)/2, field)
             do k = 1, size(b%xm)
                 harmonics(k, j + 1) = 0.0_dp
                 do l = 1, np

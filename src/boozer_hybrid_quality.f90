@@ -132,11 +132,13 @@ contains
     !> Run all checks on wout_file. Without status, a failing check stops the
     !> program (sfl_raise) unless cfg%allow_poor_equilibrium.
     subroutine sfl_quality_check(wout_file, q, cfg, status)
+        use equilibrium_files, only: keep_file_surfaces
         character(len=*), intent(in) :: wout_file
         type(sfl_quality_t), intent(out) :: q
         type(sfl_quality_config_t), intent(in), optional :: cfg
         type(sfl_status_t), intent(out), optional :: status
         type(sfl_quality_config_t) :: c
+        logical :: kept
         type(boozer_hybrid_t) :: h1, h2
         integer :: mb, nb
 
@@ -153,11 +155,14 @@ contains
         q%overridden = .false.
         q%override_reason = c%override_reason
         call read_convergence(wout_file, q)
+        kept = keep_file_surfaces
+        keep_file_surfaces = .true.
         call boozer_hybrid_init(h1, wout_file, 1, 0, route=SFL_COVARIANT)
         mb = h1%mmax + 1
         nb = h1%nmax
         call boozer_hybrid_init(h1, wout_file, mb, nb, route=SFL_COVARIANT)
         call boozer_hybrid_init(h2, wout_file, mb, nb, route=SFL_JACOBIAN_B2)
+        keep_file_surfaces = kept
         q%ns = h1%ns
         q%nfp = h1%nfp
         call radial_holdout(h1, c%rho_window, q%eps_rad, q%s_rad)

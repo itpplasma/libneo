@@ -21,7 +21,7 @@ module equilibrium_base
     private
 
     public :: equilibrium_t, vmec_state_t, harmonics_t
-    public :: allocate_harmonics, iota_from_current
+    public :: allocate_harmonics, iota_from_current, sampled_state
 
     real(dp), parameter, public :: EQ_PI = acos(-1.0_dp)
     real(dp), parameter, public :: EQ_MU0 = 4.0e-7_dp*EQ_PI
@@ -96,6 +96,7 @@ contains
         allocate (h%drc(n), h%drs(n), h%dzc(n), h%dzs(n), h%dlc(n), h%dls(n), source=0.0_dp)
     end subroutine allocate_harmonics
 
+    !> The state on ns_state surfaces, evaluated from the radial basis of self.
     subroutine sampled_state(self, st)
         class(equilibrium_t), intent(in) :: self
         type(vmec_state_t), intent(out) :: st

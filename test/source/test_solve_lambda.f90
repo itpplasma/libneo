@@ -1,9 +1,10 @@
 !> Prints the radial current of a file before and after solve_lambda and the field error,
 !> then the radial current, the nodes of the splines and |B| next to the axis of what
-!> open_equilibrium gives.
+!> open_equilibrium gives. The current is that of the radial splines, on seven times as many
+!> surfaces.
 program test_solve_lambda
     use, intrinsic :: iso_fortran_env, only: dp => real64
-    use equilibrium_base, only: equilibrium_t, vmec_state_t
+    use equilibrium_base, only: equilibrium_t, vmec_state_t, sampled_state
     use equilibrium_consistency, only: radial_current_drift
     use equilibrium_files, only: open_equilibrium, radial_current, remove_radial_current, &
                                  lambda_solved
@@ -32,7 +33,8 @@ program test_solve_lambda
     do k = 1, 2
         remove_radial_current = k == 2
         call open_equilibrium(trim(file), eq)
-        call eq%state(st)
+        eq%ns_state = 7*(given%ns - 1) + 1
+        call sampled_state(eq, st)
         call axis_bmod_init(b, trim(file))
         call spline_vmec_data()
         field = 0.0_dp

@@ -263,6 +263,7 @@ contains
         use new_vmec_stuff_mod, only: netcdffile, ns_s, ns_tp, multharm, ns_A, &
                                       vmec_B_scale, vmec_RZ_scale
         use spline_vmec_sub, only: spline_vmec_data, vmec_angular_grid
+        use equilibrium_files, only: keep_file_surfaces
         type(boozer_ad_context_t), intent(out) :: ctx
         character(len=*), intent(in) :: wout_file
         integer, intent(in) :: mboz, nboz
@@ -274,12 +275,17 @@ contains
         type(sfl_status_t), intent(out), optional :: status
         integer :: nth, nph
         real(dp) :: h_theta, h_phi
+        logical :: kept
 
+        ! The tangents have the radial mesh of the file.
+        kept = keep_file_surfaces
+        keep_file_surfaces = .true.
         if (present(construction)) ctx%construction = construction
         select case (ctx%construction)
         case (BOOZER_HYBRID)
             call sfl_quality_check(wout_file, ctx%quality, quality, status)
             call hybrid_init(ctx, wout_file, mboz, nboz, n_theta, n_phi, route, mnu, nnu)
+            keep_file_surfaces = kept
             return
         case (BOOZER_LEGACY)
             if (present(route)) then
@@ -305,6 +311,7 @@ contains
         ctx%fac_r = 1.0e2_dp*vmec_RZ_scale
         ctx%fac_b = 1.0e4_dp*vmec_B_scale
         call read_wout_data(ctx)
+        keep_file_surfaces = kept
         call vmec_angular_grid(ctx%grid_m, ctx%grid_n, multharm, ctx%nper, ns_tp, &
                                nth, nph, h_theta, h_phi)
         ctx%grid = boozer_angle_grid_t(n_theta=nth, n_phi=nph, ns_tp=ns_tp, &

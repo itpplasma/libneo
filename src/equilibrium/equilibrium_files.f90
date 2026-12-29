@@ -38,6 +38,13 @@ module equilibrium_files
     !> modes. .false. keeps the field of the file.
     logical, public, save :: remove_radial_current = .true.
 
+    !> The solved lambda comes with more surfaces than the file has. .true. gives it on the
+    !> surfaces of the file, for the check of their number and for derivatives by the file.
+    logical, public, save :: keep_file_surfaces = .false.
+
+    !> Smallest number of radial intervals for the solution of lambda.
+    integer, parameter :: SOLUTION_INTERVALS = 200
+
     !> Lambda of the last file for the readers that open it several times.
     type(vmec_state_t), save :: repaired_from, repaired
     character(len=:), allocatable, save :: repaired_file
@@ -189,6 +196,7 @@ contains
         select type (eq)
         type is (vmec_equilibrium_t)
             call repair(trim(file), eq)
+            if (keep_file_surfaces) call restrict(eq)
         end select
     end subroutine open_equilibrium
 
@@ -225,7 +233,7 @@ contains
         use equilibrium_lambda, only: solve_lambda
         character(len=*), intent(in) :: file
         type(vmec_equilibrium_t), intent(inout) :: eq
-        type(vmec_state_t) :: st
+        type(vmec_state_t) :: st, refined
         real(dp) :: field_error
         integer :: crossing
         logical :: good
@@ -240,12 +248,14 @@ contains
             deallocate (repaired_file)
         end if
         repaired_from = st
+        call refine(eq, st)
+        refined = st
         call solve_lambda(st, field_error, crossing)
         good = crossing == 0
-        if (good) good = current_falls(repaired_from, st)
+        if (good) good = current_falls(refined, st)
         if (good) then
             write (error_unit, '(a,f0.2,a,es8.1,a)') 'Lambda is solved again with more '// &
-                'modes on the same surfaces. This changes B by ', 100.0_dp*field_error, &
+                'modes. This changes B by ', 100.0_dp*field_error, &
                 ' % and leaves', 100.0_dp*radial_current_drift(st), ' % of the drift.'
             write (error_unit, '(a)') 'The switch remove_radial_current = .false. keeps '// &
                 'the field of the file.'
@@ -259,6 +269,67 @@ contains
         allocate (repaired_file, source=file)
         call eq%set_state(st)
     end subroutine repair
+
+    !> Lambda is solved with straight lines of R and Z between the surfaces, and orbits see
+    !> their splines. The two metrics agree only on a fine mesh. On a coarse one the solved
+    !> field gets a radial current back in the splines. The odd refinement keeps the half
+    !> mesh of the file.
+    subroutine refine(eq, st)
+        use equilibrium_base, only: sampled_state
+        type(vmec_equilibrium_t), intent(inout) :: eq
+        type(vmec_state_t), intent(inout) :: st
+        type(vmec_state_t) :: fine
+        integer :: factor
+
+        factor = (SOLUTION_INTERVALS + st%ns - 2)/(st%ns - 1)
+        factor = factor + modulo(factor + 1, 2)
+        if (factor == 1) return
+        eq%ns_state = factor*(st%ns - 1) + 1
+        call sampled_state(eq, fine)
+        fine%rmajor = st%rmajor
+        fine%raxis_cc = st%raxis_cc
+        fine%raxis_cs = st%raxis_cs
+        fine%zaxis_cc = st%zaxis_cc
+        fine%zaxis_cs = st%zaxis_cs
+        st = fine
+    end subroutine refine
+
+    !> Puts the repaired state on the surfaces of the file.
+    subroutine restrict(eq)
+        type(vmec_equilibrium_t), intent(inout) :: eq
+        type(vmec_state_t) :: st
+        integer :: factor, j, n
+        integer, allocatable :: full(:), half(:)
+
+        if (repaired%ns == repaired_from%ns) return
+        st = repaired
+        n = repaired_from%ns - 1
+        factor = (st%ns - 1)/n
+        full = [(factor*j, j=0, n)]
+        half = [0, (factor*(j - 1) + (factor + 1)/2, j=1, n)]
+        st%ns = repaired_from%ns
+        call select_surfaces(st%rmnc, full)
+        call select_surfaces(st%rmns, full)
+        call select_surfaces(st%zmnc, full)
+        call select_surfaces(st%zmns, full)
+        call select_surfaces(st%lmnc, half)
+        call select_surfaces(st%lmns, half)
+        st%phi = repaired_from%phi
+        st%iotas = repaired_from%iotas
+        st%iotaf = repaired_from%iotaf
+        st%presf = repaired_from%presf
+        call eq%set_state(st)
+    end subroutine restrict
+
+    pure subroutine select_surfaces(c, rows)
+        real(dp), allocatable, intent(inout) :: c(:, :)
+        integer, intent(in) :: rows(0:)
+        real(dp), allocatable :: selected(:, :)
+
+        allocate (selected(size(c, 1), 0:ubound(rows, 1)))
+        selected(:, :) = c(:, rows)
+        call move_alloc(selected, c)
+    end subroutine select_surfaces
 
     pure logical function same_state(a, b)
         type(vmec_state_t), intent(in) :: a, b

@@ -59,7 +59,8 @@ contains
         integer :: k, p
 
         do k = 1, size(self%xm)
-            p = mod(abs(self%xm(k)), 2)
+            p = abs(self%xm(k))
+            if (p > 3) p = 2 + mod(p, 2)
             call radial(self%stored%rmnc(k, :), p, .false., s, h%rc(k), h%drc(k))
             call radial(self%stored%zmns(k, :), p, .false., s, h%zs(k), h%dzs(k))
             call radial(self%stored%lmns(k, :), p, .true., s, h%ls(k), h%dls(k))
@@ -80,23 +81,24 @@ contains
         call radial(self%stored%presf, 0, .false., s, pressure, slope)
     end subroutine profiles
 
-    !> Quintic spline of c_j/sqrt(s_j)**parity times sqrt(s)**parity, at s > 0
-    !> for odd parity.
-    subroutine radial(c, parity, half, s, f, df)
+    !> Quintic spline of c_j/sqrt(s_j)**power times sqrt(s)**power, at s > 0 for power = 1.
+    !> A regular amplitude of the poloidal mode m is sqrt(s)**m times a smooth function of s,
+    !> so power has the parity of m. Powers above 3 amplify the errors of the first surfaces.
+    subroutine radial(c, power, half, s, f, df)
         real(dp), intent(in) :: c(0:), s
-        integer, intent(in) :: parity
+        integer, intent(in) :: power
         logical, intent(in) :: half
         real(dp), intent(out) :: f, df
         real(dp) :: coef(0:5, ubound(c, 1) + 1), hs, s0, t, v, dv, r
         integer :: first, i, j, k, n
 
         hs = 1.0_dp/real(ubound(c, 1), dp)
-        first = merge(1, 0, half .or. parity == 1)
+        first = merge(1, 0, half .or. power > 0)
         s0 = real(first, dp)*hs - merge(0.5_dp*hs, 0.0_dp, half)
         n = ubound(c, 1) + 1 - first
         do j = 1, n
             coef(0, j) = c(first + j - 1)
-            if (parity == 1) coef(0, j) = coef(0, j)/sqrt(s0 + real(j - 1, dp)*hs)
+            if (power > 0) coef(0, j) = coef(0, j)/sqrt(s0 + real(j - 1, dp)*hs)**power
         end do
         call spl_reg(5, n, hs, coef(:, 1:n))
         i = max(1, min(n - 1, 1 + floor((s - s0)/hs)))
@@ -109,11 +111,12 @@ contains
         end do
         f = v
         df = dv
-        if (parity == 0) return
+        if (power == 0) return
         r = sqrt(s)
-        f = v*r
+        f = v*r**power
         df = 0.0_dp
-        if (r > 0.0_dp) df = dv*r + 0.5_dp*v/r
+        if (r > 0.0_dp) df = dv*r**power + 0.5_dp*power*v*r**(power - 2)
+        if (power == 2) df = dv*s + v
     end subroutine radial
 
 end module equilibrium_mesh
